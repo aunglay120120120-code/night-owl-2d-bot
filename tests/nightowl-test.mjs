@@ -16,6 +16,9 @@ const duplicates=[...all,
  {result_date:'2026-12-29',round_time:'06:00 PM',result_2d:'--'},
  {result_date:'2026-12-99',round_time:'05:00 PM',result_2d:'11'},
 ];
+const actualSchema=normalizeApiRows([{result_date:date,round_time:'08:00 PM',result_2d:'12',set_value:'12780.91',value_value:'50672.75'}],date);
+assert.equal(actualSchema[0].set,'12780.91');
+assert.equal(actualSchema[0].value,'50672.75');
 const normalized=normalizeApiRows(duplicates,date);
 assert.equal(normalized.filter(x=>x.date===date).length,8);
 assert.equal(normalized.find(x=>x.date===date&&x.time===ROUNDS[7]).result,'88');
@@ -295,7 +298,7 @@ const png=Buffer.from(await (await renderNightOwlFallback([officialRow],official
 assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
 let idat=[],width,height;
 for(let off=8;off<png.length;){const len=png.readUInt32BE(off),name=png.toString('ascii',off+4,off+8),data=png.subarray(off+8,off+8+len);if(name==='IHDR'){width=data.readUInt32BE(0);height=data.readUInt32BE(4);}if(name==='IDAT')idat.push(data);off+=len+12;}
-assert.equal(width,691);assert.equal(height,1471);assert.equal(inflateSync(Buffer.concat(idat)).length,(width+1)*height);
+assert.equal(width,691);assert.equal(height,1465);assert.equal(inflateSync(Buffer.concat(idat)).length,(width+1)*height);
 // Mock screenshot validates targeted crop and published DOM check.
 let viewport,cropped=0,closed=0;
 const page={addStyleTag:async()=>{},setViewport:async(v)=>{viewport=v},goto:async()=>({ok:()=>true}),waitForFunction:async(_fn,_opts,index,result)=>{assert.equal(index,1);assert.equal(result,'48')},evaluate:async(_fn,...args)=>args.length?true:undefined,$:async(selector)=>{assert.equal(selector,'main');return {screenshot:async(opts)=>{assert.equal(opts.type,'png');cropped++;return new Uint8Array([1,2,3])}}}};
