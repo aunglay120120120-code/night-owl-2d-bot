@@ -254,15 +254,15 @@ export function nightOwlCaptionPayload(row,isChannel=true,premium=true){
  emoji('🚨',LIVE_EMOJI.alarm);text(' ညဇီးကွက် ');
  if(premium){emoji('👍',LIVE_EMOJI.twoD);emoji('🆗',LIVE_EMOJI.live);text(' RESULT ');}
  else text('2D Live RESULT ');
- emoji('🎆',LIVE_EMOJI.fireworks);text(premium||!isChannel?'\n\n':'\n');
+ emoji('🎆',LIVE_EMOJI.fireworks);text('\n\n');
  emoji('🗓',LIVE_EMOJI.calendar);text(' '+date+' ');
  emoji('☑️',LIVE_EMOJI.check,'✅');emoji('☑️',LIVE_EMOJI.check,'✅');
- text(premium||!isChannel?'\n\n':'\n');
+ text('\n\n');
  if(premium){emoji('🔢',LIVE_HOURS[round]);emoji('🔢',LIVE_EMOJI.minute);emoji('🆗',round===7?LIVE_EMOJI.am:LIVE_EMOJI.pm);}
  else text(time+' ');
  text('ထွက်ဂဏန်း');if(!premium)text(' ');
  emoji('⤵️',LIVE_EMOJI.down);emoji('⤵️',LIVE_EMOJI.down);
- text(premium||!isChannel?'\n\n':'\n');
+ text('\n\n');
  emoji('➡️',LIVE_EMOJI.right);text(' ');
  for(const digit of result){
   const alt=[keycap(digit),'🔤',digit==='9'?'💖':'💗','😆',keycap(digit),'🤩'][setIndex];
@@ -270,12 +270,12 @@ export function nightOwlCaptionPayload(row,isChannel=true,premium=true){
  }
  text(' ထွက်ပါတယ်ရှင့်..');
  if(isChannel){
-  const nl=premium?'\n\n':'\n';
+  const nl='\n\n';
   text(nl);emoji('💌',LIVE_EMOJI.mail);text(' ');bold('ဆက်သွယ်မေးမြန်းရန်');text(' ');emoji('⤵️',LIVE_EMOJI.down);
-  text('\n　');emoji('👤',LIVE_EMOJI.person);text(' @NightOwl2D2027 ');emoji('👮',LIVE_EMOJI.police);
-  text('\n　');emoji('👤',LIVE_EMOJI.person);text(' @Night2D2027 ');emoji('👮‍♂️',LIVE_EMOJI.policeman);
+  text(nl+'　　');emoji('👤',LIVE_EMOJI.person);text(' @NightOwl2D2027 ');emoji('👮',LIVE_EMOJI.police);
+  text(nl+'　　');emoji('👤',LIVE_EMOJI.person);text(' @Night2D2027 ');emoji('👮‍♂️',LIVE_EMOJI.policeman);
   text(nl);emoji('📢',LIVE_EMOJI.announce);text(' ချန်နယ် ဂျိုင်းရန် ');emoji('⤵️',LIVE_EMOJI.down);
-  text('\n');emoji('📎',LIVE_EMOJI.link);text(' https://t.me/Nightowl2d24');
+  text(nl+'　');emoji('📎',LIVE_EMOJI.link);text(' https://t.me/Nightowl2d24');
   text(nl);emoji('🌜',LIVE_EMOJI.moon);text(' ညဇီးကွက် 2D ');
   if(premium){emoji('😮',LIVE_EMOJI.dot);text(' Official Live');emoji('😮',LIVE_EMOJI.dot);}
   else text(' Official Live');

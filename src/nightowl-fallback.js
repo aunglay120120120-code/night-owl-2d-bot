@@ -73,7 +73,7 @@ export async function renderNightOwlFallback(rows,row,publicationDate){
  const local=new Date(+publicationDate+23400000),pad=n=>String(n).padStart(2,'0'),h=local.getUTCHours();
  const stamp=pad(local.getUTCDate())+'/'+pad(local.getUTCMonth()+1)+'/'+local.getUTCFullYear()+' | '+pad(h%12||12)+':'+pad(local.getUTCMinutes())+':'+pad(local.getUTCSeconds())+' '+(h>=12?'PM':'AM');
  p.drawMain(row.result,346,392);
- p.draw('Updated : '+stamp,346,558,22,425,0,true);
+ p.draw('Updated : '+stamp,365,558,22,385,0,true);
  const rounds=['05:00 PM','06:00 PM','07:00 PM','08:00 PM','09:00 PM','10:00 PM','11:00 PM','12:00 AM'];
  for(const [i,time] of rounds.entries()){
   const col=i%2,line=Math.floor(i/2),center=col?512:181,r=rows.find(v=>v.time===time&&v.date===row.date);
