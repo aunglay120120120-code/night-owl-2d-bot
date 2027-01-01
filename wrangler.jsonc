@@ -1,4 +1,3 @@
-
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "night-owl-2d-bot",
@@ -34,5 +33,8 @@
     "crons": [
       "* * * * *"
     ]
+  },
+  "ai": {
+    "binding": "AI"
   }
 }

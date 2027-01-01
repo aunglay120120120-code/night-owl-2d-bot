@@ -1,3 +1,27 @@
+# Sticker schedule and receipt auto reply update
+
+See STICKER-SETUP.md for deployment, private sticker binding, privacy consent, 16-round schedule and AI/manual fallback. Existing SS, calendar, captions and payment keyword system retained.
+
+---
+
+# Channel spacing and fallback checkmark update
+
+- Use blank lines between every channel caption section and between both contact handles, in custom-emoji and standard-emoji modes. Indent contact handles and channel link. Group captions unchanged.
+- Restore original green check icon on published API result cards; align Updated text beside it. Original screenshot path and timestamp source unchanged.
+- Replace src/nightowl.js, src/nightowl-fallback.js, src/nightowl-fallback-assets.js and tests/nightowl-test.mjs together. Local checks passed; deployment not performed.
+
+---
+
+# Original artwork fallback & official VALUE field fix
+
+- Verified the owner's official result API for 2027-01-01. Its exact field names are set_value and value_value; normalizeApiRows now accepts both, preserving the returned VALUE rather than replacing it with --.
+- Replaced the screenshot-based patched background with the original blank art-v15.webp from the owner's website. The original site uses Arial bold numeric and Arial bold italic market/update labels; the bitmap renderer uses an Arial-compatible Liberation Sans atlas, proportional spacing, and a full-size antialiased gold hero glyph with glow/shadow. No opaque rectangle behind the large number. Small footer still identifies the generated card.
+- The fallback only shows officially published rounds, never the changing live animation or pre-entry values for later rounds. Timestamp is the confirmed publication time.
+- No change to normal actual website screenshot behavior, Telegram caption logic, cooldown or deduplication.
+- Upload src/nightowl.js, src/nightowl-fallback.js, src/nightowl-fallback-assets.js and tests/nightowl-test.mjs to GitHub in one commit (workflow runs npm test before deploying). Local tests and PNG verification passed; deployed Cloudflare Free CPU timing is not verified.
+
+---
+
 # 429 browserless UI fallback
 
 - Normal mode continues to capture the official site panel via Cloudflare Browser Run.

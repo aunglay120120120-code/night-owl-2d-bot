@@ -5,7 +5,7 @@
   "type": "module",
   "engines": {"node": ">=24"},
   "scripts": {
-    "check": "node --check src/index.js && node --check src/admin.js && node --check src/nightowl.js && node --check src/nightowl-layout.js && node --check src/missing-stats.js && node --check deploy.mjs",
+    "check": "node --check src/nightowl-stickers.js && node --check src/index.js && node --check src/admin.js && node --check src/nightowl.js && node --check src/nightowl-layout.js && node --check src/missing-stats.js && node --check deploy.mjs",
     "test": "node tests/nightowl-test.mjs && node tests/standalone-test.mjs",
     "deploy": "node deploy.mjs",
     "db:create": "wrangler d1 create night-owl-2d-bot-db",
