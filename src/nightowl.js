@@ -83,7 +83,7 @@ export function normalizeApiRows(raw,cutoff){
   if(date>cutoff)continue;
   const ts=Math.max(Number.isFinite(published)?published:0,Number.isFinite(updated)?updated:0);
   const k=date+' '+time,prior=by.get(k);
-  const row={date,time,result,set:item.set??item.set_value??item.setValue??item.SET??null,value:item.value??item.value_amount??item.valueAmount??item.VALUE??null,source_updated_at:item.updated_at||item.published_at||null,published_at:item.published_at||null,ts,storedDate};
+  const row={date,time,result,set:item.set??item.set_value??item.setValue??item.SET??null,value:item.value??item.value_value??item.value_amount??item.valueAmount??item.VALUE??null,source_updated_at:item.updated_at||item.published_at||null,published_at:item.published_at||null,ts,storedDate};
   if(!prior||ts>prior.ts||(ts===prior.ts&&storedDate>prior.storedDate))by.set(k,row);
  }
  return [...by.values()].sort((a,b)=>a.date.localeCompare(b.date)||ROUNDS.indexOf(a.time)-ROUNDS.indexOf(b.time)).map(({ts,storedDate,...row})=>row);
