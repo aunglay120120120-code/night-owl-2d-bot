@@ -1,3 +1,17 @@
+# 429 browserless UI fallback
+
+- Normal mode continues to capture the official site panel via Cloudflare Browser Run.
+- If the browser acquisition is rate-limited, or a quota cooldown is active, use the provided UI photo as a base for a generated PNG instead. The phone status and system navigation bars are removed, dynamic fields are replaced with actual API values and the footer explicitly identifies the image as an API result card, not a live screenshot.
+- The browserless renderer has a pre-encoded indexed PNG, numeric glyph atlas and color lookup; it only patches the necessary pixels and PNG checksums, with no browser or runtime compressor/package. Actual Workers Free CPU performance still needs deployment verification.
+- Safety: the current row and each displayed historical round must have an explicit published_at at or after its own slot start and no later than the current time. Admin update timestamps are NOT treated as publication evidence. An absent/early published_at produces fallback: awaiting-publication in the log; do not substitute updated_at unless the website has verified its meaning. The public API could not be inspected from this workspace. If needed, update the website API separately to expose true publication timestamps.
+- A non-quota screenshot failure or DOM mismatch does not send the generated card. Only the current round is eligible. Existing delivery deduplication and Premium Emoji captions remain intact, including photo file_id reuse.
+- GitHub upgrade: replace src/nightowl.js, and add src/nightowl-fallback.js and src/nightowl-fallback-assets.js in src. No new npm dependencies, secrets, database schema, webhook or configuration changes.
+- Local code/tests and PNG decoding passed. Actual Cloudflare and Telegram delivery have not been verified.
+
+---
+
+## Earlier update notes
+
 # Live SS 429 & pre-entry fix
 
 - A scheduled result can be entered by admin before the round starts. The bot still only selects the current Myanmar-time slot; an old update timestamp no longer blocks it. The official site must show the same result in both its named round card and live header before and after capture. Future timestamps remain blocked.

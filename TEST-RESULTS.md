@@ -7,3 +7,5 @@
 - Integration limitations: no actual token, D1, service binding, browser binding, live API or Telegram group/channel was accessed; Chromium was not installed as a working executable locally. Cloudflare deployment is required for end-to-end verification. No changes were made to the original ZIP or bot.
 
 - Live SS fix: local syntax and complete regression tests passed, including pre-entered timestamps, future timestamp rejection, website publication guard, acquisition/concurrency preflight, persistent 429 cooldown and recovery, explicit daily limit, Telegram file_id reuse, and no early claims.
+
+- UI fallback: explicit per-slot publication timing, no future rounds, quota-only fallback, single render per round, no duplicate sends, and valid decompressible indexed PNG tested. Live API publication field and Workers Free CPU usage are not verified.
