@@ -1,20 +1,38 @@
+
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "night-owl-2d-bot",
   "main": "src/index.js",
   "compatibility_date": "2026-07-25",
-  "compatibility_flags": ["nodejs_compat"],
-  "observability": {"enabled": true},
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "observability": {
+    "enabled": true
+  },
   "vars": {
     "NIGHT_OWL_API_URL": "https://night-owl-2d.aunglay120120120.workers.dev",
     "NIGHT_OWL_SCREENSHOT_URL": "https://night-owl-2d.aunglay120120120.workers.dev"
   },
-  "d1_databases": [{
-    "binding":"DB",
-    "database_name":"night-owl-2d-bot-db",
-    "database_id":"00000000-0000-0000-0000-000000000000"
-  }],
-  "browser": {"binding":"BROWSER"},
-  "services": [{"binding":"NIGHT_OWL_SERVICE","service":"night-owl-2d"}],
-  "triggers": {"crons":["* * * * *"]}
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "night-owl-2d-bot-db",
+      "database_id": "88d0e553-cf68-4de8-ba83-c1ee48ef3cef"
+    }
+  ],
+  "browser": {
+    "binding": "BROWSER"
+  },
+  "services": [
+    {
+      "binding": "NIGHT_OWL_SERVICE",
+      "service": "night-owl-2d"
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "* * * * *"
+    ]
+  }
 }
