@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {KINDS,ROUNDS,calendarDates,calendarArtworkSvg,overlaySvg,reportHtml,missingSvg,missingSections,missingStats,groupMissing,shift,validDate,SIZES} from '../src/nightowl-layout.js';
-import {normalizeApiRows,apiRows,syncRows,ensureNightSchema,report,runNightOwlScheduled,reportDate,albumCaption,sendPhotos,nightOwlCallback,nightOwlResultCaption,sendNightOwlLivePhoto,runNightOwlLiveScheduled,nightOwlLiveSlot,captureNightOwlScreenshot} from '../src/nightowl.js';
+import {normalizeApiRows,apiRows,syncRows,ensureNightSchema,report,runNightOwlScheduled,reportDate,albumCaption,sendPhotos,nightOwlCallback,nightOwlResultCaption,nightOwlCaptionPayload,nightOwlEmojiSet,sendNightOwlLivePhoto,runNightOwlLiveScheduled,nightOwlLiveSlot,captureNightOwlScreenshot,launchNightOwlBrowser} from '../src/nightowl.js';
 
 const date='2026-12-29';
 const all=ROUNDS.map((round_time,i)=>({result_date:date,round_time,result_2d:String(i).padStart(2,'0'),updated_at:'2026-12-29 12:00:00'}));
@@ -211,11 +211,11 @@ assert.equal(captures,1);
 // Changed number within the same published round is not posted again.
 liveRows[1].result='49';assert.equal((await runNightOwlLiveScheduled(env,liveNow,liveDeps)).sent,0);liveRows[1].result='48';
 assert.equal(captures,1);
-// A premature timestamp is ignored; an official timestamp opens the new slot.
+// A future timestamp is ignored; a pre-entered admin timestamp is permitted after slot start and screenshot confirmation.
 const next=new Date('2026-12-29T12:31:00Z'); // 19:01 MMT
-liveRows.push({date:liveDate,time:ROUNDS[2],result:'00',source_updated_at:'2026-12-29T12:20:00Z'});
+liveRows.push({date:liveDate,time:ROUNDS[2],result:'00',source_updated_at:'2026-12-29T12:40:00Z'});
 assert.equal((await runNightOwlLiveScheduled(env,next,liveDeps)).status,'waiting');
-liveRows[2].source_updated_at='2026-12-29T12:30:05Z';
+liveRows[2].source_updated_at='2026-12-29T12:20:00Z';
 const attempted=[];
 await assert.rejects(runNightOwlLiveScheduled(env,next,{...liveDeps,sender:async(_e,id)=>{attempted.push(id);if(id==='-1001'){const e=Error('Telegram rejected');e.definitelyRejected=true;throw e;}if(id==='-1003')throw Error('ambiguous network timeout');}}),/live auto-post failed/);
 assert.equal(attempted.length,3);
@@ -226,6 +226,53 @@ assert.equal((await runNightOwlLiveScheduled(env,next,liveDeps)).sent,0);
 // First deployment during an active slot suppresses already-present results.
 sql.exec("DELETE FROM nightowl_settings WHERE key='live_initialized_v31'");
 assert.equal((await runNightOwlLiveScheduled(env,next,liveDeps)).status,'initialized');
+// Persist rate-limit cooldown across cron invocations; no browser churn or claims.
+const fourth=new Date('2026-12-29T13:31:00Z'); // 20:01 MMT
+liveRows.push({date:liveDate,time:ROUNDS[3],result:'67',source_updated_at:'2026-12-29T13:28:00Z'});
+let rateAttempts=0;
+const rateDeps={...liveDeps,capture:async()=>{rateAttempts++;throw Error('Unable to create new browser: code: 429: message: Rate limit exceeded');}};
+assert.equal((await runNightOwlLiveScheduled(env,fourth,rateDeps)).status,'browser-rate-limit');
+assert.equal((await runNightOwlLiveScheduled(env,new Date(+fourth+60000),rateDeps)).status,'browser-cooldown');
+assert.equal(rateAttempts,1);
+assert.equal((await runNightOwlLiveScheduled(env,new Date(+fourth+120000),rateDeps)).status,'browser-rate-limit');
+assert.equal(rateAttempts,2);
+assert.equal((await runNightOwlLiveScheduled(env,new Date(+fourth+180000),rateDeps)).status,'browser-cooldown');
+assert.equal(rateAttempts,2);
+assert.equal(sql.prepare("SELECT COUNT(*) n FROM nightowl_live_claims WHERE round_time=?").get(ROUNDS[3]).n,0);
+const resumed=new Date(+fourth+360000);
+let fourthCaptures=0, fourthPhotos=[];
+await assert.rejects(runNightOwlLiveScheduled(env,resumed,{...liveDeps,capture:async()=>{fourthCaptures++;return new Blob(['one-shot']);},sender:async(_e,id,photo)=>{
+ fourthPhotos.push(photo);
+ if(id==='-1001'){const e=Error('Telegram rejected');e.definitelyRejected=true;throw e;}
+ return {result:{photo:[{file_id:'small'},{file_id:'large-photo-id'}]}};
+}}),/live auto-post failed/);
+assert.equal(fourthCaptures,1);
+assert.equal(fourthPhotos[2],'large-photo-id');
+const recovered=[];
+assert.equal((await runNightOwlLiveScheduled(env,new Date(+resumed+60000),{...liveDeps,capture:async()=>{throw Error('must reuse screenshot');},sender:async(_e,id,photo)=>recovered.push({id,photo})})).sent,1);
+assert.deepEqual(recovered,[{id:'-1001',photo:'large-photo-id'}]);
+// Check limits before acquiring, and don't launch when no acquisitions are available.
+let launches=0;
+await assert.rejects(launchNightOwlBrowser({}, {limits:async()=>({allowedBrowserAcquisitions:0,timeUntilNextAllowedBrowserAcquisition:30000}),launch:async()=>{launches++;}}),/429/);
+assert.equal(launches,0);
+await assert.rejects(launchNightOwlBrowser({}, {limits:async()=>({allowedBrowserAcquisitions:1,maxConcurrentSessions:1,activeSessions:[{id:'busy'}]}),launch:async()=>{launches++;}}),/429/);
+assert.equal(launches,0);
+assert.equal(await launchNightOwlBrowser({}, {limits:async()=>({allowedBrowserAcquisitions:1,maxConcurrentSessions:3,activeSessions:[]}),launch:async()=>{launches++;return 'browser';}}),'browser');
+assert.equal(launches,1);
+// DOM verification failure cannot send a result even when admin pre-entered it.
+const fifth=new Date('2026-12-29T14:31:00Z');
+liveRows.push({date:liveDate,time:ROUNDS[4],result:'91',source_updated_at:'2026-12-29T14:28:00Z'});
+let falseSend=0;
+assert.equal((await runNightOwlLiveScheduled(env,fifth,{...liveDeps,capture:async()=>{throw Error('result not published');},sender:async()=>{falseSend++;}})).status,'screenshot-retry');
+assert.equal(falseSend,0);
+assert.equal((await runNightOwlLiveScheduled(env,new Date(+fifth+60000),{...liveDeps,capture:async()=>{throw Error('must wait');}})).status,'browser-cooldown');
+assert.equal((await runNightOwlLiveScheduled(env,new Date(+fifth+120000),liveDeps)).sent,3);
+// Daily usage exhaustion is deferred to next UTC day instead of constant retries.
+const sixth=new Date('2026-12-29T15:31:00Z');
+liveRows.push({date:liveDate,time:ROUNDS[5],result:'23'});
+const dailyLimit=await runNightOwlLiveScheduled(env,sixth,{...liveDeps,capture:async()=>{throw Error('429: Browser time limit exceeded for today');}});
+assert.equal(dailyLimit.retryAt,'2026-12-30T00:00:00.000Z');
+assert.equal((await runNightOwlLiveScheduled(env,new Date(+sixth+60000),liveDeps)).status,'browser-cooldown');
 // Mock screenshot validates targeted crop and published DOM check.
 let viewport,cropped=0,closed=0;
 const page={addStyleTag:async()=>{},setViewport:async(v)=>{viewport=v},goto:async()=>({ok:()=>true}),waitForFunction:async(_fn,_opts,index,result)=>{assert.equal(index,1);assert.equal(result,'48')},evaluate:async(_fn,...args)=>args.length?true:undefined,$:async(selector)=>{assert.equal(selector,'main');return {screenshot:async(opts)=>{assert.equal(opts.type,'png');cropped++;return new Uint8Array([1,2,3])}}}};
@@ -235,14 +282,77 @@ assert.equal(viewport.width,500);assert.equal(viewport.deviceScaleFactor,2);asse
 page.waitForFunction=async()=>{throw Error('result not published')};
 await assert.rejects(captureNightOwlScreenshot({BROWSER:{}},liveRows[1],launcher),/not published/);
 assert.equal(cropped,1);assert.equal(closed,2);
-const liveCaption=nightOwlResultCaption(liveRows[1]);
-assert.ok(liveCaption.includes('🦉 ညဇီးကွက် 2D LIVE RESULT')&&liveCaption.includes('2D RESULT ➡ 48'));
-assert.ok(liveCaption.includes('SET : 1,235.00')&&liveCaption.includes('VALUE : 12,346.00'));
-let photoCall;
-await sendNightOwlLivePhoto(env,'-1002',new Blob(['png']),liveRows[1],true,async(url,opts)=>{photoCall={url,form:opts.body};return {ok:true,json:async()=>({ok:true})};});
-assert.ok(photoCall.url.endsWith('/sendPhoto')&&photoCall.form.get('caption').includes('2D RESULT ➡ 48'));
-await sendNightOwlLivePhoto(env,'-1001',new Blob(['png']),liveRows[1],false,async(url,opts)=>{photoCall={url,form:opts.body};return {ok:true,json:async()=>({ok:true})};});
-assert.equal(photoCall.form.get('caption'),null);
+// Exact destination-specific plain captions, premium entities and safe fallback.
+const example={date:'2027-01-01',time:'06:00 PM',result:'67'};
+const channelExpected='🚨 ညဇီးကွက် 2D Live RESULT 🎆\n🗓 1-1-2027 ✅✅\n6:00 PM ထွက်ဂဏန်း ⤵️⤵️\n➡️ 6️⃣7️⃣ ထွက်ပါတယ်ရှင့်..\n💌 ဆက်သွယ်မေးမြန်းရန် ⤵️\n　👤 @NightOwl2D2027 👮\n　👤 @Night2D2027 👮‍♂️\n📢 ချန်နယ် ဂျိုင်းရန် ⤵️\n📎 https://t.me/Nightowl2d24\n🌜 ညဇီးကွက် 2D  Official Live';
+const groupExpected='🚨 ညဇီးကွက် 2D Live RESULT 🎆\n\n🗓 1-1-2027 ✅✅\n\n6:00 PM ထွက်ဂဏန်း ⤵️⤵️\n\n➡️ 6️⃣7️⃣ ထွက်ပါတယ်ရှင့်..\n\n🌜 ညဇီးကွက် 2D 🟢 Official Live 🟢';
+assert.equal(nightOwlResultCaption(example,true),channelExpected);
+assert.equal(nightOwlResultCaption(example,false),groupExpected);
+const digits=['0️⃣','1️⃣','2️⃣','3️⃣','4️⃣','5️⃣','6️⃣','7️⃣','8️⃣','9️⃣'];
+const seenSets=new Set();let previous=null;
+for(let day=0;day<40;day++){
+ for(const time of ROUNDS){
+  const row={...example,date:shift(example.date,day),time};
+  const set=nightOwlEmojiSet(row);
+  assert.notEqual(set,previous);previous=set;seenSets.add(set);
+  assert.equal(nightOwlEmojiSet(row),set);
+  const premium=nightOwlCaptionPayload(row,false,true);
+  const custom=premium.entities.filter(e=>e.type==='custom_emoji');
+  assert.ok(custom.some(e=>e.custom_emoji_id===(time.endsWith('AM')?'6055363988496060767':'6057647644082179942')));
+  for(const e of custom){
+   assert.match(e.custom_emoji_id,/^\d{19}$/);
+   assert.ok(e.offset>=0&&e.offset+e.length<=premium.caption.length);
+   assert.ok(premium.caption.slice(e.offset,e.offset+e.length).length===e.length);
+  }
+ }
+}
+assert.equal(seenSets.size,6);
+for(let n=0;n<100;n++){
+ const result=String(n).padStart(2,'0');
+ const emoji=[...result].map(d=>digits[Number(d)]).join('');
+ assert.ok(nightOwlResultCaption({...example,result},false).includes(emoji+' ထွက်ပါတယ်ရှင့်..'));
+}
+const premium=nightOwlCaptionPayload(example,true,true);
+assert.ok(premium.caption.includes('@NightOwl2D2027')&&premium.caption.includes('@Night2D2027'));
+assert.ok(premium.entities.some(e=>e.type==='bold'&&premium.caption.slice(e.offset,e.offset+e.length)==='ဆက်သွယ်မေးမြန်းရန်'));
+assert.ok(premium.entities.filter(e=>e.custom_emoji_id==='5447400553019644581').length===2);
+assert.equal(premium.entities.filter(e=>e.custom_emoji_id==='6111635279913685573').length,2);
+let calls=[];
+const photoMock=async(url,opts)=>{calls.push({url,form:opts.body});return {ok:true,json:async()=>({ok:true})};};
+await sendNightOwlLivePhoto(env,'-1002',new Blob(['png']),example,true,photoMock);
+assert.equal(calls.length,1);
+assert.equal(calls[0].form.get('caption'),premium.caption);
+assert.deepEqual(JSON.parse(calls[0].form.get('caption_entities')),premium.entities);
+assert.equal(await calls[0].form.get('photo').text(),'png');
+calls=[];
+await sendNightOwlLivePhoto(env,'-1001',new Blob(['png']),example,false,photoMock);
+assert.equal(calls.length,1);
+assert.equal(calls[0].form.get('caption'),nightOwlCaptionPayload(example,false,true).caption);
+assert.ok(!calls[0].form.get('caption').includes('@NightOwl2D2027'));
+calls=[];
+await sendNightOwlLivePhoto(env,'-1002',new Blob(['png']),example,true,async(url,opts)=>{
+ calls.push({url,form:opts.body});
+ return calls.length===1?{ok:false,status:400,json:async()=>({ok:false,error_code:400,description:'custom emoji not allowed'})}:{ok:true,json:async()=>({ok:true})};
+});
+assert.equal(calls.length,2);
+assert.equal(calls[1].form.get('caption'),channelExpected);
+assert.ok(JSON.parse(calls[1].form.get('caption_entities')).every(e=>e.type!=='custom_emoji'));
+assert.equal(await calls[1].form.get('photo').text(),'png');
+calls=[];
+await sendNightOwlLivePhoto(env,'-1002',new Blob(['png']),example,true,async(url,opts)=>{
+ calls.push({url,body:opts.body});
+ return {ok:true,json:async()=>({ok:true,result:{message_id:99,caption_entities:[]}})};
+});
+assert.equal(calls.length,2);
+assert.ok(calls[1].url.endsWith('/editMessageCaption'));
+assert.equal(JSON.parse(calls[1].body).caption,channelExpected);
+assert.equal(JSON.parse(calls[1].body).message_id,99);
+calls=[];
+await sendNightOwlLivePhoto(env,'-1002','cached-telegram-photo-id',example,true,photoMock);
+assert.equal(calls[0].form.get('photo'),'cached-telegram-photo-id');
+let attempts=0;
+await assert.rejects(sendNightOwlLivePhoto(env,'-1002',new Blob(['png']),example,true,async()=>{attempts++;throw Error('timeout');}),/connection failed/);
+assert.equal(attempts,1);
 
 sql.close();
 console.log('Night Owl tests passed: 7 layouts, dates & midnight, API authority, D1 isolation, schedule, retries, idempotency, preview and Telegram payloads');
