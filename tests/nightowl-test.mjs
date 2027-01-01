@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
+import {inflateSync} from 'node:zlib';
+import {renderNightOwlFallback} from '../src/nightowl-fallback.js';
 import {KINDS,ROUNDS,calendarDates,calendarArtworkSvg,overlaySvg,reportHtml,missingSvg,missingSections,missingStats,groupMissing,shift,validDate,SIZES} from '../src/nightowl-layout.js';
-import {normalizeApiRows,apiRows,syncRows,ensureNightSchema,report,runNightOwlScheduled,reportDate,albumCaption,sendPhotos,nightOwlCallback,nightOwlResultCaption,nightOwlCaptionPayload,nightOwlEmojiSet,sendNightOwlLivePhoto,runNightOwlLiveScheduled,nightOwlLiveSlot,captureNightOwlScreenshot,launchNightOwlBrowser} from '../src/nightowl.js';
+import {normalizeApiRows,apiRows,syncRows,ensureNightSchema,report,runNightOwlScheduled,reportDate,albumCaption,sendPhotos,nightOwlCallback,nightOwlResultCaption,nightOwlCaptionPayload,nightOwlEmojiSet,sendNightOwlLivePhoto,runNightOwlLiveScheduled,nightOwlLiveSlot,captureNightOwlScreenshot,launchNightOwlBrowser,fallbackPublication} from '../src/nightowl.js';
 
 const date='2026-12-29';
 const all=ROUNDS.map((round_time,i)=>({result_date:date,round_time,result_2d:String(i).padStart(2,'0'),updated_at:'2026-12-29 12:00:00'}));
@@ -273,6 +275,27 @@ liveRows.push({date:liveDate,time:ROUNDS[5],result:'23'});
 const dailyLimit=await runNightOwlLiveScheduled(env,sixth,{...liveDeps,capture:async()=>{throw Error('429: Browser time limit exceeded for today');}});
 assert.equal(dailyLimit.retryAt,'2026-12-30T00:00:00.000Z');
 assert.equal((await runNightOwlLiveScheduled(env,new Date(+sixth+60000),liveDeps)).status,'browser-cooldown');
+// Browserless fallback is restricted to explicit official publication in the active slot.
+const fallbackDate='2026-12-30',fallbackNow=new Date('2026-12-30T10:32:00Z');
+const officialRow={date:fallbackDate,time:ROUNDS[0],result:'05',published_at:'2026-12-30T10:30:09Z',set:'11769.60',value:'49675.31'};
+assert.ok(fallbackPublication(officialRow,fallbackNow));
+assert.equal(fallbackPublication({...officialRow,published_at:null,source_updated_at:'2026-12-30T10:31:00Z'},fallbackNow),null);
+assert.equal(fallbackPublication({...officialRow,published_at:'2026-12-30T10:28:00Z'},fallbackNow),null);
+const futureRow={...officialRow,time:ROUNDS[1],result:'88',published_at:'2026-12-30T10:30:05Z'};
+let fallbackRenders=0,fallbackSends=0;
+const fallbackDeps={fetchRows:async()=>[officialRow,futureRow],capture:async()=>{throw Error('429: Rate limit exceeded');},fallbackRenderer:async(rows,row,stamp)=>{
+ fallbackRenders++;assert.deepEqual(rows,[officialRow]);assert.equal(row.result,'05');assert.equal(stamp.toISOString(),'2026-12-30T10:30:09.000Z');
+ return new Blob(['fallback-image'],{type:'image/png'});
+},sender:async(_e,_id,blob)=>{assert.equal(await blob.text(),'fallback-image');fallbackSends++;}};
+assert.equal((await runNightOwlLiveScheduled(env,fallbackNow,fallbackDeps)).status,'checked-fallback');
+assert.equal(fallbackRenders,1);assert.equal(fallbackSends,3);
+assert.equal((await runNightOwlLiveScheduled(env,new Date(+fallbackNow+60000),fallbackDeps)).status,'already-sent');
+assert.equal(fallbackRenders,1);
+const png=Buffer.from(await (await renderNightOwlFallback([officialRow],officialRow,new Date(officialRow.published_at))).arrayBuffer());
+assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+let idat=[],width,height;
+for(let off=8;off<png.length;){const len=png.readUInt32BE(off),name=png.toString('ascii',off+4,off+8),data=png.subarray(off+8,off+8+len);if(name==='IHDR'){width=data.readUInt32BE(0);height=data.readUInt32BE(4);}if(name==='IDAT')idat.push(data);off+=len+12;}
+assert.equal(width,691);assert.equal(height,1471);assert.equal(inflateSync(Buffer.concat(idat)).length,(width+1)*height);
 // Mock screenshot validates targeted crop and published DOM check.
 let viewport,cropped=0,closed=0;
 const page={addStyleTag:async()=>{},setViewport:async(v)=>{viewport=v},goto:async()=>({ok:()=>true}),waitForFunction:async(_fn,_opts,index,result)=>{assert.equal(index,1);assert.equal(result,'48')},evaluate:async(_fn,...args)=>args.length?true:undefined,$:async(selector)=>{assert.equal(selector,'main');return {screenshot:async(opts)=>{assert.equal(opts.type,'png');cropped++;return new Uint8Array([1,2,3])}}}};
