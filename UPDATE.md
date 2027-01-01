@@ -1,3 +1,44 @@
+# Live SS 429 & pre-entry fix
+
+- A scheduled result can be entered by admin before the round starts. The bot still only selects the current Myanmar-time slot; an old update timestamp no longer blocks it. The official site must show the same result in both its named round card and live header before and after capture. Future timestamps remain blocked.
+- Before opening a browser, query Puppeteer's active acquisition/concurrency limits when supported.
+- On rate-limit failure or an unsuccessful capture, persist a cooldown in existing D1 settings: 2, 4, 8, then 15 minutes maximum (or the longer announced retry delay). An explicit daily browser-time limit waits until next UTC day. Cron checks continue each minute, but do not acquire browsers during cooldown. Success clears the cooldown.
+- No delivery claim is created before successful capture. Successful Telegram photo responses provide a reusable file_id for remaining destinations and retries, so the same image is reused without another browser. If no Telegram photo was accepted, a subsequent retry may need a new capture.
+- Only the current round is eligible. If Cloudflare remains unavailable through the entire round, stale screenshots are not sent later; Free Plan quotas cannot be removed with code.
+- The existing bot Premium Emoji, channel fallback, daily report, daily schedule, and payment reply code are retained. No database schema or secret changes.
+- Upgrade by replacing only `src/nightowl.js`. Run GitHub Actions deployment and verify the next result in both destinations. Local tests passed; real Cloudflare and Telegram integration remain unverified.
+
+---
+
+## Earlier update notes
+
+# Premium Live SS Caption Update
+
+- Group and Channel use their separate confirmed templates. Channel includes both usernames and the join link.
+- Six confirmed complete digit sets (ID entries 34–93) are used; incomplete entries 94–100 are not used.
+- Both digits use the same date-seeded pseudo-random set. Consecutive scheduled slots use different sets, including 12 AM to the next evening; skipped slots could cause the same set in two nonconsecutive deliveries.
+- Hour/minute/AM/PM custom emoji IDs are separate; midnight retains the previous operational date.
+- Telegram custom emoji caption entities use UTF-16 offsets. A definite 400 rejection triggers a normal caption send; if Telegram silently strips custom emoji, the bot attempts to edit the existing caption instead of sending another photo. Ambiguous failures are never automatically resent.
+- Premium eligibility, actual appearance of the supplied emoji IDs, and live Telegram delivery require on-device verification.
+- Replace only `src/nightowl.js` in the existing GitHub repository and wait for its deployment workflow. No token, D1, webhook, or Worker configuration changes. Existing payment replies, daily reports and SS publication/deduplication logic are untouched.
+
+---
+
+## Earlier update notes (retained)
+
+# Live SS Caption Update
+
+- Channel: date (D-M-YYYY), time, plain two-digit result with Burmese confirmation.
+- Groups: date (D-M-YYYY), two-digit result rendered as keycap emoji, no time.
+- Both use the same header and automatic-delivery footer, exactly once per caption.
+- Existing live screenshot, duplicate prevention, scheduling, payment replies, admin buttons and reports are unchanged.
+- To upgrade an existing GitHub deployment, replace only `src/nightowl.js` in the existing repo, commit, and wait for the existing deployment workflow. No database, secret or config changes are needed. The included tests and documentation are also updated.
+- Midnight continues to use the existing operational result date (the previous evening).
+
+---
+
+## Previous update (retained)
+
 # Night Owl 2D Payment Reply — Premium Emoji ID update
 
 This update supersedes the previous Payment Auto Reply ZIP. It includes the eight customer-supplied Premium Emoji IDs, with the first/second payment emojis assigned separately. The repeated header and name emojis reuse their respective IDs. All IDs are strings and offsets are correct UTF-16 code units.

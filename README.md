@@ -7,7 +7,7 @@ New Zealand bot ထဲက Night Owl V31 အစိတ်အပိုင်းက�
 - 8 TIMES — 05:00 PM, 06:00 PM, 07:00 PM, 08:00 PM, 09:00 PM, 10:00 PM, 11:00 PM, 12:00 AM (Myanmar Time).
 - မူရင်း Night Owl public history API နှင့် optional same-account Service Binding.
 - အတည်ပြု published result ရမှသာ official website ၏ အမှန်တကယ် main panel ကို mobile screenshot ရိုက်မည်။ Waiting/live animation နံပါတ် မပို့ပါ။
-- Live result Group အများအပြားသို့ SS ပုံသီးသန့်၊ Channel တစ်ခုသို့ SS + မူရင်း Burmese caption (Date/Time/2D/SET/VALUE)။
+- Live result Group နှင့် Channel သို့ သီးခြား SS caption၊ Premium Emoji နာရီနှင့် ထွက်ဂဏန်း၊ Channel တွင် ဆက်သွယ်ရန်နှင့် ချန်နယ် link ပါဝင်သည်။ Premium Emoji လက်မခံပါက ပုံမှန် Emoji caption သုံးမည်။ SET/VALUE မပါပါ။
 - အချိန်အလိုက် current round တစ်ခုသာ အကျုံးဝင်သည်။ 00:00–00:59 MMT ကို ရှေ့ညရက်စွဲဖြင့် သိမ်းသည်။
 - Report ၇ ပုံ: Calendar, 8 TIMES, 5PM/6PM, 7PM/8PM, 9PM/10PM, 11PM/12AM, ပျောက်ကဒ်။ မူရင်း WebP artwork၊ မြန်မာ font နှင့် layout rules ကို ထိန်းသိမ်းထားသည်။
 - 02:00 AM MMT Auto Daily Report — ယခင်ညအတွက် 8/8 ရမှ ပုံ ၇ ပုံ တစ်စုတည်းပို့သည်။ မပြည့်သေးလျှင် 02:59 အထိ စစ်ဆေးပြီးမှ ပို့သည်။
