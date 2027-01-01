@@ -201,9 +201,90 @@ export async function sendPhotos(env,chatId,blobs,date,kinds,preview,count,fetch
  let r;try{r=await fetcher(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`,{method:'POST',body:form,signal:AbortSignal.timeout(60000)});}catch(e){throw new Error('Telegram report send connection failed: '+err(env,e));}
  const j=await r.json();if(!r.ok||!j.ok){const e=new Error(j.description||'Night Owl report send failed');e.definitelyRejected=j.ok===false&&r.status>=400&&r.status<500;throw e;}return j;
 }
-export function nightOwlResultCaption(row){
- const date=String(row.date||'').split('-').reverse().join('-');
- return `🦉 ညဇီးကွက် 2D LIVE RESULT\n\n📅 ${date}\n\n🕒 ${row.time}\n\n2D RESULT ➡ ${row.result}\n\nSET : ${row.set??'--'}\nVALUE : ${row.value??'--'}\n\n✅ RESULT ထွက်ရှိပြီးပါပြီ\n\n🦉 ညဇီးကွက် 2D မှ အလိုအလျောက် ပေးပို့သည်။`;
+const LIVE_EMOJI={
+ alarm:'5395695537687123235',twoD:'6057375815602016576',live:'6055355926842446861',
+ fireworks:'5195100606250889609',calendar:'5287606810168028257',down:'6111819491061011063',
+ right:'6109491481347625544',moon:'6111845810620601168',dot:'6269194596094317437',
+ minute:'6298604350293940703',pm:'6057647644082179942',am:'6055363988496060767',
+ check:'5447400553019644581',mail:'5190859184312167965',person:'6111635279913685573',
+ police:'6271387924223234127',policeman:'6199525570808649181',announce:'6300742299114541958',link:'5251244779521480914'
+};
+const LIVE_HOURS=['6298791104061905344','6298594523408766969','6298431632479099274','6298782325148752248','6298501507302038863','6298760618384037938','6298493733411232536','6298771244133130266'];
+// Six complete 0–9 sets, in the exact order confirmed by the user.
+const LIVE_DIGIT_SETS=[
+ ['5375558098188514880','5375100757185935775','5375083714755703871','5375446051081698028','5375157777171756568','5375387231504580621','5375146807825281467','5375459936710963279','5375444732526738749','5375457110622485584'],
+ ['6203804204344023503','6201631397568845350','6204036952916761646','6201536203913698337','6204017608384059319','6201880488492144453','6203890211064124190','6203824996280703056','6203864780562765579','6203863964518979442'],
+ ['5332620756079626301','5332329217994541454','5332403422144510840','5332563834878050141','5332365845475637945','5332449060467000785','5332376475519699907','5332604516808279749','5332605783823631822','5332737579190075296'],
+ ['5469773299657483632','5472350572092859394','5472387019185333459','5472241870765565709','5472009074948187510','5472105003042744102','5472106154093979401','5471918597167131109','5470023984013649286','5472076531704538622'],
+ ['5256221413961934942','5256233293841474754','5256066829499017200','5256050006112117570','5256013821012651749','5256192513127001389','5255852188508396694','5256068663450051990','5255972129765104144','5255863565876765244'],
+ ['6089236600263283396','6089120717750669559','6088893556930383263','6089168043995303257','6089024909915197778','6088948545396675069','6089242961109848082','6089375198857924758','6089429113582391333','6089368408514630466']
+];
+const keycap=d=>String(d)+'\uFE0F\u20E3';
+function liveHash(str){
+ let h=2166136261;
+ for(const c of str)h=Math.imul(h^c.charCodeAt(0),16777619)>>>0;
+ return h;
+}
+// Stateless, date-seeded selection: adjacent scheduled rounds (also across midnight
+// and the next evening) always use different sets. Retries use the same set.
+export function nightOwlEmojiSet(row){
+ const round=ROUNDS.indexOf(normalTime(row.time));
+ if(round<0)throw new Error('Invalid live round');
+ return (round%2)+2*(liveHash(row.date+'|'+round+'|nightowl-emoji-v1')%3);
+}
+export function nightOwlCaptionPayload(row,isChannel=true,premium=true){
+ const [year,month,day]=String(row.date).split('-');
+ const date=Number(day)+'-'+Number(month)+'-'+year;
+ const normalized=normalTime(row.time);
+ const round=ROUNDS.indexOf(normalized);
+ const result=valid2d(row.result);
+ if(round<0||!result||!validDate(row.date))throw new Error('Invalid live caption result');
+ const time=normalized.replace(/^0/,'');
+ const setIndex=nightOwlEmojiSet(row);
+ const ids=LIVE_DIGIT_SETS[setIndex];
+ let caption='';const entities=[];
+ const text=s=>{caption+=s;};
+ const emoji=(fallback,id,plain=fallback)=>{
+  if(!premium){text(plain);return;}
+  const offset=caption.length;text(fallback);
+  entities.push({type:'custom_emoji',offset,length:fallback.length,custom_emoji_id:id});
+ };
+ const bold=s=>{const offset=caption.length;text(s);entities.push({type:'bold',offset,length:s.length});};
+ emoji('🚨',LIVE_EMOJI.alarm);text(' ညဇီးကွက် ');
+ if(premium){emoji('👍',LIVE_EMOJI.twoD);emoji('🆗',LIVE_EMOJI.live);text(' RESULT ');}
+ else text('2D Live RESULT ');
+ emoji('🎆',LIVE_EMOJI.fireworks);text(premium||!isChannel?'\n\n':'\n');
+ emoji('🗓',LIVE_EMOJI.calendar);text(' '+date+' ');
+ emoji('☑️',LIVE_EMOJI.check,'✅');emoji('☑️',LIVE_EMOJI.check,'✅');
+ text(premium||!isChannel?'\n\n':'\n');
+ if(premium){emoji('🔢',LIVE_HOURS[round]);emoji('🔢',LIVE_EMOJI.minute);emoji('🆗',round===7?LIVE_EMOJI.am:LIVE_EMOJI.pm);}
+ else text(time+' ');
+ text('ထွက်ဂဏန်း');if(!premium)text(' ');
+ emoji('⤵️',LIVE_EMOJI.down);emoji('⤵️',LIVE_EMOJI.down);
+ text(premium||!isChannel?'\n\n':'\n');
+ emoji('➡️',LIVE_EMOJI.right);text(' ');
+ for(const digit of result){
+  const alt=[keycap(digit),'🔤',digit==='9'?'💖':'💗','😆',keycap(digit),'🤩'][setIndex];
+  emoji(alt,ids[Number(digit)],keycap(digit));
+ }
+ text(' ထွက်ပါတယ်ရှင့်..');
+ if(isChannel){
+  const nl=premium?'\n\n':'\n';
+  text(nl);emoji('💌',LIVE_EMOJI.mail);text(' ');bold('ဆက်သွယ်မေးမြန်းရန်');text(' ');emoji('⤵️',LIVE_EMOJI.down);
+  text('\n　');emoji('👤',LIVE_EMOJI.person);text(' @NightOwl2D2027 ');emoji('👮',LIVE_EMOJI.police);
+  text('\n　');emoji('👤',LIVE_EMOJI.person);text(' @Night2D2027 ');emoji('👮‍♂️',LIVE_EMOJI.policeman);
+  text(nl);emoji('📢',LIVE_EMOJI.announce);text(' ချန်နယ် ဂျိုင်းရန် ');emoji('⤵️',LIVE_EMOJI.down);
+  text('\n');emoji('📎',LIVE_EMOJI.link);text(' https://t.me/Nightowl2d24');
+  text(nl);emoji('🌜',LIVE_EMOJI.moon);text(' ညဇီးကွက် 2D ');
+  if(premium){emoji('😮',LIVE_EMOJI.dot);text(' Official Live');emoji('😮',LIVE_EMOJI.dot);}
+  else text(' Official Live');
+ }else{
+  text('\n\n');emoji('🌜',LIVE_EMOJI.moon);text(' ညဇီးကွက် 2D 🟢 Official Live 🟢');
+ }
+ return {caption,entities};
+}
+export function nightOwlResultCaption(row,isChannel=true){
+ return nightOwlCaptionPayload(row,isChannel,false).caption;
 }
 // Live windows use the Myanmar operational date, not the daily-report date.
 // The midnight slot belongs to the previous evening; 01:00–16:59 is idle.
@@ -249,17 +330,38 @@ export async function captureNightOwlScreenshot(env,row,launcher){
  }finally{await browser.close();}
 }
 export async function sendNightOwlLivePhoto(env,chatId,blob,row,isChannel,fetcher=fetch){
- const form=new FormData();form.set('chat_id',String(chatId));form.set('photo',blob,`nightowl-${row.date}-${row.time.replace(/[^0-9A-Z]/g,'-')}.png`);
- if(isChannel)form.set('caption',nightOwlResultCaption(row));
- let r;try{r=await fetcher(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendPhoto`,{method:'POST',body:form,signal:AbortSignal.timeout(60000)});}catch(e){throw new Error('Night Owl live photo send connection failed: '+err(env,e));}
- const j=await r.json();
- if(!r.ok||!j.ok){
-  const e=new Error(j.description||'Night Owl live photo send failed');
-  // A definitive Telegram rejection can be retried; ambiguous network/5xx errors cannot.
-  e.definitelyRejected=j.ok===false&&r.status>=400&&r.status<500;
-  throw e;
+ async function send(premium){
+  const form=new FormData();form.set('chat_id',String(chatId));form.set('photo',blob,`nightowl-${row.date}-${row.time.replace(/[^0-9A-Z]/g,'-')}.png`);
+  const {caption,entities}=nightOwlCaptionPayload(row,isChannel,premium);
+  form.set('caption',caption);
+  if(entities.length)form.set('caption_entities',JSON.stringify(entities));
+  let r;try{r=await fetcher(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendPhoto`,{method:'POST',body:form,signal:AbortSignal.timeout(60000)});}catch(e){throw new Error('Night Owl live photo send connection failed: '+err(env,e));}
+  const j=await r.json();
+  if(!r.ok||!j.ok){
+   const e=new Error(j.description||'Night Owl live photo send failed');
+   e.definitelyRejected=j.ok===false&&r.status>=400&&r.status<500;
+   e.telegramCode=Number(j.error_code||r.status);
+   throw e;
+  }
+  return j;
  }
- return j;
+ try{
+  const sent=await send(true);
+  // Some Telegram destinations silently strip custom emoji rather than reject.
+  // Edit the existing caption, never create a duplicate photo.
+  const message=sent.result;
+  const expected=nightOwlCaptionPayload(row,isChannel,true).entities.filter(e=>e.type==='custom_emoji').length;
+  if(message?.message_id&&Array.isArray(message.caption_entities??[])&&(message.caption_entities??[]).filter(e=>e.type==='custom_emoji').length<expected){
+   const plain=nightOwlCaptionPayload(row,isChannel,false);
+   try{await tg(env,'editMessageCaption',{chat_id:String(chatId),message_id:message.message_id,caption:plain.caption,caption_entities:plain.entities},fetcher);}
+   catch(e){console.error('Night Owl fallback caption edit failed',err(env,e));}
+  }
+  return sent;
+ }catch(e){
+  // Only retry a definite 400 rejection. Never repeat ambiguous sends/timeouts.
+  if(!e.definitelyRejected||e.telegramCode!==400)throw e;
+  return await send(false);
+ }
 }
 export async function runNightOwlLiveScheduled(env,now=new Date(),deps={}){
  if(!env.BOT_TOKEN||!env.DB)return {status:'inactive',sent:0};
