@@ -1,3 +1,4 @@
+import {renderNightOwlFallback} from './nightowl-fallback.js';
 import { KINDS, LABELS, ROUNDS, SIZES, reportHtml, shift, validDate, valid2d } from './nightowl-layout.js';
 
 const TZ='Asia/Yangon';
@@ -398,6 +399,15 @@ export async function sendNightOwlLivePhoto(env,chatId,blob,row,isChannel,fetche
   return await send(false);
  }
 }
+// Without real DOM verification, only an explicit post-slot publication time
+// proves API publication. Admin updated_at alone is never sufficient.
+export function fallbackPublication(row,now){
+ const i=ROUNDS.indexOf(row.time);
+ if(i<0||!validDate(row.date)||!valid2d(row.result))return null;
+ const start=Date.parse(row.date+'T'+(i===7?'00':String(17+i))+':00:00+06:30')+(i===7?86400000:0);
+ const at=utcMillis(row.published_at);
+ return Number.isFinite(at)&&at>=start&&at<=now.getTime()?new Date(at):null;
+}
 export async function runNightOwlLiveScheduled(env,now=new Date(),deps={}){
  if(!env.BOT_TOKEN||!env.DB)return {status:'inactive',sent:0};
  const slot=nightOwlLiveSlot(now);
@@ -441,13 +451,28 @@ export async function runNightOwlLiveScheduled(env,now=new Date(),deps={}){
   if(!pending.length)return {status:'already-sent',sent:0};
   const cache=readJsonSetting(await setting(env,LIVE_PHOTO_CACHE_KEY));
   const cached=cache.date===row.date&&cache.time===row.time&&cache.result===row.result&&typeof cache.fileId==='string'&&cache.fileId;
-  let blob=cached||null;
+  let blob=cached||null,usedFallback=Boolean(cached&&cache.fallback);
   if(!blob){
    const retry=readJsonSetting(await setting(env,LIVE_BROWSER_RETRY_KEY));
-   if(Number(retry.retryAt)>now.getTime())return {status:'browser-cooldown',sent:0,retryAt:new Date(retry.retryAt).toISOString()};
-   try{blob=await (deps.capture?deps.capture(row):captureNightOwlScreenshot(env,row));}
-   catch(e){return await delayLiveBrowser(env,now,e,retry);}
-   await del(env,LIVE_BROWSER_RETRY_KEY);
+   let deferred=null;
+   if(Number(retry.retryAt)>now.getTime())deferred={status:'browser-cooldown',sent:0,retryAt:new Date(retry.retryAt).toISOString()};
+   else{
+    try{blob=await (deps.capture?deps.capture(row):captureNightOwlScreenshot(env,row));}
+    catch(e){deferred=await delayLiveBrowser(env,now,e,retry);}
+    if(blob)await del(env,LIVE_BROWSER_RETRY_KEY);
+   }
+   if(!blob){
+    // A DOM mismatch, unconfirmed result, or other non-quota capture error
+    // is not permission to publish an API-only picture.
+    const quota=deferred?.status==='browser-rate-limit'||(deferred?.status==='browser-cooldown'&&retry.reason==='browser-rate-limit');
+    if(!quota)return deferred;
+    const publication=fallbackPublication(row,now);
+    if(!publication)return {...deferred,fallback:'awaiting-publication'};
+    const confirmed=rows.filter(r=>ROUNDS.indexOf(r.time)<=ROUNDS.indexOf(row.time)&&fallbackPublication(r,now));
+    try{blob=await (deps.fallbackRenderer||renderNightOwlFallback)(confirmed,row,publication);}
+    catch(e){console.warn('Night Owl fallback render failed',err(env,e));return {...deferred,status:'fallback-render-failed'};}
+    usedFallback=true;
+   }
   }
   let sent=0;const failures=[];
   for(const target of pending){
@@ -463,7 +488,7 @@ export async function runNightOwlLiveScheduled(env,now=new Date(),deps={}){
     const fileId=receipt?.result?.photo?.at(-1)?.file_id;
     if(typeof fileId==='string'&&fileId){
      blob=fileId;
-     await put(env,LIVE_PHOTO_CACHE_KEY,JSON.stringify({date:row.date,time:row.time,result:row.result,fileId})).catch(e=>console.warn('Night Owl screenshot cache write failed',err(env,e)));
+     await put(env,LIVE_PHOTO_CACHE_KEY,JSON.stringify({date:row.date,time:row.time,result:row.result,fileId,fallback:usedFallback})).catch(e=>console.warn('Night Owl screenshot cache write failed',err(env,e)));
     }
    }catch(e){
     if(e.definitelyRejected)await env.DB.prepare('DELETE FROM nightowl_live_claims WHERE result_date=? AND round_time=? AND chat_id=? AND result=?').bind(...args).run();
@@ -471,7 +496,7 @@ export async function runNightOwlLiveScheduled(env,now=new Date(),deps={}){
    }
   }
   if(failures.length)throw new Error('Night Owl live auto-post failed: '+failures.join('; '));
-  return {status:'checked',sent};
+  return {status:usedFallback?'checked-fallback':'checked',sent};
  }finally{await releaseBrowserLock(env,lease).catch(e=>console.error('Night Owl lock release failed',err(env,e)));}
 }
 
