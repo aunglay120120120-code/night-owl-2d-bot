@@ -1,3 +1,4 @@
+import {stickerMenu,stickerCallback,captureSticker,confirmSticker,handleReceiptSticker} from './nightowl-stickers.js';
 import {
   tg, setting, put, del, menu, isAdmin, ensureNightSchema, registerTarget, removeTarget,
   liveTargets, report, reportDate, nightOwlLiveSlot, runNightOwlLiveScheduled,
@@ -345,6 +346,7 @@ async function callback(env,q) {
   if (!isAdmin(env,q.from?.id) || q.message?.chat?.type!=='private') return;
   const chat=q.message.chat.id;
   if(value.startsWith('payment:'))return handlePaymentCallback(env,chat,value);
+  if(value.startsWith('sticker:')){if(await confirmSticker(env,chat,value))return;return stickerCallback(env,chat,value);}
   if(value==='admin:menu')return menu(env,chat);
   if(value==='admin:targets')return targetSettings(env,chat);
   if(value==='admin:pause'||value==='admin:resume'){
@@ -377,12 +379,15 @@ export async function handleUpdate(env, update) {
   const command=String(msg.text||'').trim().split(/\s+/)[0].split('@')[0].toLowerCase();
   if(await nightOwlMessage(env,msg,enqueue))return;
   if(await handlePaymentGroup(env,msg))return;
+  if(await handleReceiptSticker(env,msg))return;
   if(msg.chat.type!=='private')return;
   if(!isAdmin(env,msg.from?.id)){
     if(command==='/start')await send(env,msg.chat.id,'🦉 Night Owl 2D 95Z\nNight Owl result website: '+(env.NIGHT_OWL_SCREENSHOT_URL||WEBSITE));
     return;
   }
   if(command==='/payment')return paymentMenu(env,msg.chat.id);
+  if(command==='/stickers')return stickerMenu(env,msg.chat.id);
+  if(await captureSticker(env,msg))return;
   if(['/start','/test','/admin','/menu'].includes(command))return menu(env,msg.chat.id);
   if(await capturePaymentDraft(env,msg))return;
   if(command==='/id')return send(env,msg.chat.id,'Telegram User ID: '+msg.from.id);

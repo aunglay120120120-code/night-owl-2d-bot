@@ -6,6 +6,7 @@ const DEFAULT_ORIGIN='https://night-owl-2d.aunglay120120120.workers.dev';
 const SCHEDULE_HOUR=2;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const SCHEMA=[
+ "CREATE TABLE IF NOT EXISTS nightowl_sticker_claims(claim_key TEXT PRIMARY KEY,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
  'CREATE TABLE IF NOT EXISTS nightowl_results(result_date TEXT NOT NULL,round_time TEXT NOT NULL,result TEXT NOT NULL,source_updated_at TEXT,updated_at TEXT DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(result_date,round_time))',
  'CREATE TABLE IF NOT EXISTS nightowl_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL,updated_at TEXT DEFAULT CURRENT_TIMESTAMP)',
  'CREATE TABLE IF NOT EXISTS nightowl_deliveries(report_date TEXT NOT NULL,chat_id TEXT NOT NULL,sent_at TEXT DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(report_date,chat_id))',
@@ -573,6 +574,7 @@ Test Date: ${reportDate()}`,reply_markup:{inline_keyboard:[
  [{text:'⚙️ Group / Channel Settings',callback_data:'admin:targets'},{text:'📊 Auto Report Status',callback_data:'no:status'}],
  [{text:paused?'▶️ Start Auto':'⏸ Pause Auto',callback_data:paused?'admin:resume':'admin:pause'}],
  [{text:'💳 Payment Auto Reply',callback_data:'payment:menu'}],
+ [{text:'🦉 Sticker Settings',callback_data:'sticker:menu'}],
  [{text:'🔄 Refresh Menu',callback_data:'admin:menu'}]
  ]}});
 }
