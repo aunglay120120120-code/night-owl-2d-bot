@@ -1,4 +1,4 @@
-import {stickerMenu,stickerCallback,captureSticker,confirmSticker,handleReceiptSticker} from './nightowl-stickers.js';
+import {stickerMenu,stickerCallback,captureSticker,confirmSticker,handleReceiptSticker,captureReceiptTest} from './nightowl-stickers.js';
 import {
   tg, setting, put, del, menu, isAdmin, ensureNightSchema, registerTarget, removeTarget,
   liveTargets, report, reportDate, nightOwlLiveSlot, runNightOwlLiveScheduled,
@@ -388,6 +388,7 @@ export async function handleUpdate(env, update) {
   if(command==='/payment')return paymentMenu(env,msg.chat.id);
   if(command==='/stickers')return stickerMenu(env,msg.chat.id);
   if(await captureSticker(env,msg))return;
+  if(await captureReceiptTest(env,msg))return;
   if(['/start','/test','/admin','/menu'].includes(command))return menu(env,msg.chat.id);
   if(await capturePaymentDraft(env,msg))return;
   if(command==='/id')return send(env,msg.chat.id,'Telegram User ID: '+msg.from.id);
