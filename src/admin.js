@@ -17,6 +17,195 @@ export function safeError(env, e) {
   return message.slice(0, 500);
 }
 
+// Group payment replies are separate from the live/daily report system.
+// Only an explicitly registered group can trigger them; the actual payment
+// template can be replaced by a configured admin after a private preview.
+const PAYMENT_TEXT = [
+  '💳 ငွေလွှဲရန် အကောင့်များ 💳',
+  '━━━━━━━━━━━━━━',
+  '👤 Name ➤ Ma Zin Zin Myint',
+  '',
+  '💸 Phone ➤ 09974458410',
+  '━━━━━━━━━━━━━━',
+  '👤 Name ➤ Ma Zin Zin Myint',
+  '',
+  '💸 Phone ➤ 09974458410',
+  '━━━━━━━━━━━━━━',
+  '📌 ငွေလွှဲပြီးပါက Transaction ID ပါဝင်သော ငွေလွှဲ Screenshot (SS) ကို ပေးပို့ပေးပါရန် မေတ္တာရပ်ခံအပ်ပါသည်။',
+  '',
+  '⚠️ ငွေမလွှဲမီ အကောင့်အမည်နှင့် ဖုန်းနံပါတ်ကို သေချာစစ်ဆေးပေးပါရှင့်။',
+  '',
+  '🙏 အားပေးမှုအတွက် အထူးကျေးဇူးတင်ရှိပါတယ်ရှင့်။ ⭐️'
+].join('\n');
+// Telegram entity offsets and lengths are UTF-16 code units (JavaScript
+// string offsets). IDs must be strings, never Number, to retain all digits.
+const DEFAULT_EMOJI_IDS = {
+  '💳':['5445353829304387411'],
+  '👤':['6111598227230824020'],
+  '💸':['6289505913048937934','6291647903433761329'],
+  '📌':['6201824348974618868'],
+  '⚠️':['5447644880824181073'],
+  '🙏':['6300609361286798242'],
+  '⭐️':['5289944036881230584'],
+};
+function defaultPaymentEntities(text){
+  const entities=[{type:'bold',offset:0,length:text.indexOf('\n')}];
+  for(const [emoji,ids] of Object.entries(DEFAULT_EMOJI_IDS)){
+    let start=0,occurrence=0;
+    while(true){
+      const offset=text.indexOf(emoji,start);
+      if(offset<0)break;
+      const custom_emoji_id=ids[Math.min(occurrence,ids.length-1)];
+      entities.push({type:'custom_emoji',offset,length:emoji.length,custom_emoji_id});
+      occurrence++;start=offset+emoji.length;
+    }
+  }
+  // Telegram expects entities ordered by UTF-16 offset. For nested entities
+  // sharing an offset, place the longer (outer) entity first.
+  return entities.sort((a,b)=>a.offset-b.offset||b.length-a.length);
+}
+const DEFAULT_PAYMENT = {
+  text:PAYMENT_TEXT,
+  entities:defaultPaymentEntities(PAYMENT_TEXT),
+};
+const PAYMENT_TPL='payment:template:v1';
+const PAYMENT_OFF='payment:disabled:v1';
+const draftKey=chat=>'payment:draft:v1:'+chat;
+const parseObject=s=>{try{return JSON.parse(s||'null');}catch{return null;}};
+const customCount=entities=>(Array.isArray(entities)?entities:[]).filter(e=>e.type==='custom_emoji').length;
+const FORMATS=new Set(['bold','italic','underline','strikethrough','spoiler','code','pre','blockquote','expandable_blockquote','phone_number','custom_emoji']);
+
+function validPaymentTemplate(t) {
+  return t && typeof t.text==='string' && t.text.length>0 && t.text.length<=4096 &&
+    t.text.includes('Ma Zin Zin Myint') && t.text.replace(/\s+/g,'').includes('09974458410') &&
+    Array.isArray(t.entities);
+}
+function collectPayment(msg) {
+  if(typeof msg.text!=='string')return null;
+  const entities=(Array.isArray(msg.entities)?msg.entities:[]).filter(e =>
+    FORMATS.has(e.type) && Number.isInteger(e.offset) && Number.isInteger(e.length) &&
+    e.offset>=0 && e.length>0 && e.offset+e.length<=msg.text.length &&
+    (e.type!=='custom_emoji'||/^\d+$/.test(String(e.custom_emoji_id||'')))
+  ).map(e=>({
+    type:e.type,offset:e.offset,length:e.length,
+    ...(e.type==='custom_emoji'?{custom_emoji_id:String(e.custom_emoji_id)}:{}),
+    ...(e.type==='pre'&&e.language?{language:String(e.language)}:{})
+  }));
+  const t={text:msg.text,entities};
+  return validPaymentTemplate(t)?t:null;
+}
+async function paymentTemplate(env) {
+  const saved=parseObject(await setting(env,PAYMENT_TPL));
+  return validPaymentTemplate(saved)?saved:DEFAULT_PAYMENT;
+}
+async function sendPayment(env, chat, template, thread) {
+  const payload={chat_id:chat,text:template.text,entities:template.entities,
+    link_preview_options:{is_disabled:true},
+    ...(Number.isInteger(thread)&&thread>0?{message_thread_id:thread}:{})};
+  const requested=customCount(template.entities);
+  try {
+    const response=await tg(env,'sendMessage',payload);
+    return {requested,delivered:customCount(response?.result?.entities),fallback:false};
+  } catch(e) {
+    // Retry only a definite Telegram 400 rejection, and only when custom
+    // emojis were actually requested. Never duplicate on ambiguous failure.
+    if(!requested||!e.definitelyRejected||e.telegramCode!==400)throw e;
+    const response=await tg(env,'sendMessage',{...payload,entities:template.entities.filter(e=>e.type!=='custom_emoji')});
+    return {requested,delivered:customCount(response?.result?.entities),fallback:true};
+  }
+}
+async function paymentMenu(env,chat) {
+  const t=await paymentTemplate(env),disabled=await setting(env,PAYMENT_OFF)==='1';
+  return send(env,chat,[
+    '💳 Payment Auto Reply',
+    'Group keywords: ph / ဖုန်း (case-insensitive PH)',
+    'Status: '+(disabled?'Disabled':'Enabled'),
+    'Saved custom emoji IDs: '+customCount(t.entities),
+    'မှတ်သားထားသော Night Owl Groups တွင်သာ ပြန်စာပို့မည်။',
+  ].join('\n'),[
+    [btn('👁 Preview Reply','payment:preview')],
+    [btn('✨ Set Premium Reply','payment:set')],
+    [btn('Use Default Reply','payment:default')],
+    [btn(disabled?'▶️ Enable Reply':'⏸ Disable Reply',disabled?'payment:enable':'payment:disable')],
+    [btn('🔙 Main Menu','admin:menu')]
+  ]);
+}
+async function paymentFeedback(env,chat,result) {
+  if(result.requested===0)return;
+  if(result.delivered<result.requested)await send(env,chat,'⚠️ Telegram က Premium Emoji '+result.requested+' ခုအနက် '+result.delivered+' ခုပဲ ပြန်လည်ဖော်ပြပါတယ်။ ပုံမှန် Emoji အစားထိုးပြီး ပို့နိုင်ပါတယ်။ Bot owner Premium / Telegram permission ကို စစ်ဆေးပါ။');
+  else await send(env,chat,'✅ Telegram က Premium Emoji '+result.delivered+' ခုကို လက်ခံထားပါတယ်။');
+}
+async function handlePaymentCallback(env,chat,value) {
+  if(value==='payment:menu')return paymentMenu(env,chat);
+  if(value==='payment:enable'||value==='payment:disable'){
+    await put(env,PAYMENT_OFF,value==='payment:disable'?'1':'0');
+    return paymentMenu(env,chat);
+  }
+  if(value==='payment:preview'){
+    const r=await sendPayment(env,chat,await paymentTemplate(env));
+    await paymentFeedback(env,chat,r);return;
+  }
+  if(value==='payment:set'){
+    await put(env,draftKey(chat),JSON.stringify({mode:'awaiting',expires:Date.now()+600000}));
+    return send(env,chat,'Premium Emoji ပါသော မူရင်း ငွေလွှဲစာကို Bot Private Chat ထဲ Forward လုပ်ပါ (Screenshot မဟုတ်ပါ)။ Preview ပေါ်လာပါက Confirm နှိပ်မှ သိမ်းမည်။ ၁၀ မိနစ်အတွင်း ပြုလုပ်ပါ။',[[btn('Cancel','payment:cancel')]]);
+  }
+  if(value==='payment:cancel'){
+    await del(env,draftKey(chat));return paymentMenu(env,chat);
+  }
+  if(value==='payment:default'){
+    await del(env,PAYMENT_TPL);await del(env,draftKey(chat));return paymentMenu(env,chat);
+  }
+  const match=value.match(/^payment:confirm:([a-f0-9-]{36})$/);
+  if(match){
+    const d=parseObject(await setting(env,draftKey(chat)));
+    if(d?.mode!=='confirm'||d.id!==match[1]||!(d.expires>Date.now())||!validPaymentTemplate(d.template))return send(env,chat,'Preview သက်တမ်းကုန်သွားပါပြီ။ Set Premium Reply ပြန်နှိပ်ပါ။');
+    await put(env,PAYMENT_TPL,JSON.stringify(d.template));await del(env,draftKey(chat));
+    await send(env,chat,'✅ ငွေလွှဲ Auto Reply ကို သိမ်းပြီးပါပြီ။');
+    return paymentMenu(env,chat);
+  }
+}
+async function capturePaymentDraft(env,msg){
+  const chat=msg.chat.id,d=parseObject(await setting(env,draftKey(chat)));
+  if(!d||d.mode!=='awaiting')return false;
+  if(!(d.expires>Date.now())){await del(env,draftKey(chat));return false;}
+  // Slash commands are not swallowed by template capture.
+  if(String(msg.text||'').trim().startsWith('/'))return false;
+  const t=collectPayment(msg);
+  if(!t){
+    await send(env,chat,'မူရင်းငွေလွှဲစာကို စာသားအတိုင်း Forward လုပ်ပါ။ သတ်မှတ်ထားသော အမည်နှင့် ဖုန်းနံပါတ် ပါဝင်ရပါမည်။',[[btn('Cancel','payment:cancel')]]);
+    return true;
+  }
+  // Preview is sent before persisting the active template. The confirmation
+  // token prevents an old button from committing a different new draft.
+  const id=crypto.randomUUID(), r=await sendPayment(env,chat,t);
+  await put(env,draftKey(chat),JSON.stringify({mode:'confirm',id,expires:Date.now()+600000,template:t}));
+  await paymentFeedback(env,chat,r);
+  await send(env,chat,'အပေါ်က Preview ကို အတည်ပြုမလား။',[[btn('✅ Confirm Save','payment:confirm:'+id)],[btn('Cancel','payment:cancel')]]);
+  return true;
+}
+export function isPaymentKeyword(text){
+  return ['ph','/ph','ဖုန်း'].includes(String(text??'').trim().normalize('NFC').toLowerCase());
+}
+async function handlePaymentGroup(env,msg){
+  if(!['group','supergroup'].includes(msg.chat?.type)||msg.from?.is_bot||!isPaymentKeyword(msg.text))return false;
+  const chat=String(msg.chat.id);
+  const registered=await env.DB.prepare('SELECT 1 FROM nightowl_groups WHERE chat_id=?').bind(chat).first();
+  if(!registered||await setting(env,PAYMENT_OFF)==='1')return true;
+  const messageId=msg.message_id;
+  if(!Number.isSafeInteger(messageId)||messageId<1)return true;
+  // An atomic per-group claim limits repeated webhook delivery and chat spam.
+  // Each group has only one settings row regardless of its member count.
+  const claim=await env.DB.prepare(`INSERT INTO nightowl_settings(key,value,updated_at)
+    VALUES(?,?,CURRENT_TIMESTAMP)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP
+    WHERE CAST(nightowl_settings.value AS INTEGER)<CAST(excluded.value AS INTEGER)
+      AND nightowl_settings.updated_at<=datetime('now','-5 seconds')`)
+    .bind('payment:last:'+chat,String(messageId)).run();
+  if(!claim.meta?.changes)return true;
+  await sendPayment(env,msg.chat.id,await paymentTemplate(env),msg.is_topic_message?msg.message_thread_id:undefined);
+  return true;
+}
+
 // Queue long rendering/sending operations for the scheduled Worker. Telegram
 // webhook requests need not stay open while all seven images are rendered.
 export async function enqueue(env, action, chat, payload) {
@@ -155,6 +344,7 @@ async function callback(env,q) {
   await tg(env,'answerCallbackQuery',{callback_query_id:q.id}).catch(()=>{});
   if (!isAdmin(env,q.from?.id) || q.message?.chat?.type!=='private') return;
   const chat=q.message.chat.id;
+  if(value.startsWith('payment:'))return handlePaymentCallback(env,chat,value);
   if(value==='admin:menu')return menu(env,chat);
   if(value==='admin:targets')return targetSettings(env,chat);
   if(value==='admin:pause'||value==='admin:resume'){
@@ -186,11 +376,14 @@ export async function handleUpdate(env, update) {
   if(!msg?.chat)return;
   const command=String(msg.text||'').trim().split(/\s+/)[0].split('@')[0].toLowerCase();
   if(await nightOwlMessage(env,msg,enqueue))return;
+  if(await handlePaymentGroup(env,msg))return;
   if(msg.chat.type!=='private')return;
   if(!isAdmin(env,msg.from?.id)){
     if(command==='/start')await send(env,msg.chat.id,'🦉 Night Owl 2D 95Z\nNight Owl result website: '+(env.NIGHT_OWL_SCREENSHOT_URL||WEBSITE));
     return;
   }
+  if(command==='/payment')return paymentMenu(env,msg.chat.id);
   if(['/start','/test','/admin','/menu'].includes(command))return menu(env,msg.chat.id);
+  if(await capturePaymentDraft(env,msg))return;
   if(command==='/id')return send(env,msg.chat.id,'Telegram User ID: '+msg.from.id);
 }

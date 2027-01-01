@@ -24,7 +24,7 @@ function err(env,e){return String(e?.message||e||'Unknown error').split(String(e
 export async function tg(env,method,payload,fetcher=fetch){
  if(!env.BOT_TOKEN)throw new Error('BOT_TOKEN not configured');
  let r;try{r=await fetcher(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)});}catch(e){throw new Error('Telegram connection failed: '+err(env,e));}
- const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.description||'Telegram API error '+r.status);return j;
+ const j=await r.json();if(!r.ok||!j.ok){const e=new Error(j.description||'Telegram API error '+r.status);e.telegramCode=Number(j.error_code||r.status);e.definitelyRejected=j.ok===false&&r.status>=400&&r.status<500;throw e;}return j;
 }
 const schemaReady=new WeakMap();
 export async function ensureNightSchema(env){
@@ -392,6 +392,7 @@ Test Date: ${reportDate()}`,reply_markup:{inline_keyboard:[
  [{text:'📅 Send Daily Report',callback_data:'admin:daily'}],
  [{text:'⚙️ Group / Channel Settings',callback_data:'admin:targets'},{text:'📊 Auto Report Status',callback_data:'no:status'}],
  [{text:paused?'▶️ Start Auto':'⏸ Pause Auto',callback_data:paused?'admin:resume':'admin:pause'}],
+ [{text:'💳 Payment Auto Reply',callback_data:'payment:menu'}],
  [{text:'🔄 Refresh Menu',callback_data:'admin:menu'}]
  ]}});
 }
