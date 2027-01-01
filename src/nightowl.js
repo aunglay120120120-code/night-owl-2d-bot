@@ -294,6 +294,39 @@ export function nightOwlLiveSlot(now=new Date()){
  if(hour>=17&&hour<=23)return {date,time:ROUNDS[hour-17]};
  return null;
 }
+// Browser Run quota is account-wide. Do not acquire a browser when Cloudflare
+// already reports that acquisition or concurrency is unavailable.
+export async function launchNightOwlBrowser(binding,puppeteer){
+ if(typeof puppeteer.limits==='function'){
+  const limits=await puppeteer.limits(binding);
+  const noAcquisitions=Number(limits?.allowedBrowserAcquisitions)===0;
+  const concurrent=Number(limits?.maxConcurrentSessions);
+  const full=Number.isFinite(concurrent)&&concurrent>0&&Array.isArray(limits?.activeSessions)&&limits.activeSessions.length>=concurrent;
+  if(noAcquisitions||full){
+   const e=new Error('Browser acquisition unavailable (429): Cloudflare quota/capacity');
+   e.browserRetryMs=Math.max(120000,Number(limits.timeUntilNextAllowedBrowserAcquisition)||0);
+   throw e;
+  }
+ }
+ return puppeteer.launch(binding);
+}
+const LIVE_BROWSER_RETRY_KEY='live_browser_retry_v1';
+const LIVE_PHOTO_CACHE_KEY='live_photo_cache_v1';
+function readJsonSetting(value){try{return JSON.parse(value)||{};}catch{return {};}}
+function browserRateLimited(e){
+ return /(?:\b429\b|rate limit|browser time limit|quota\/capacity)/i.test(String(e?.message||e));
+}
+async function delayLiveBrowser(env,now,e,previous){
+ const rate=browserRateLimited(e);
+ const daily=/browser time limit exceeded for today|daily browser time limit/i.test(String(e?.message||e));
+ const failures=Math.min(10,Number(previous?.failures||0)+1);
+ // No sleep/retry loops inside cron: persist the cooldown across Worker invocations.
+ const wait=Math.max(Number(e?.browserRetryMs)||0,Math.min(15*60000,120000*2**(failures-1)));
+ const retryAt=daily?Math.floor(now.getTime()/86400000+1)*86400000:now.getTime()+wait;
+ await put(env,LIVE_BROWSER_RETRY_KEY,JSON.stringify({retryAt,failures,reason:rate?'browser-rate-limit':'screenshot-not-ready'}));
+ console.warn('Night Owl live capture deferred',JSON.stringify({reason:rate?'browser-rate-limit':'screenshot-not-ready',retryAt:new Date(retryAt).toISOString(),error:err(env,e)}));
+ return {status:rate?'browser-rate-limit':'screenshot-retry',sent:0,retryAt:new Date(retryAt).toISOString()};
+}
 export async function captureNightOwlScreenshot(env,row,launcher){
  if(!env.BROWSER)throw new Error('Cloudflare Browser Rendering BROWSER binding missing');
  const puppeteer=launcher||(await import('@cloudflare/puppeteer')).default;
@@ -301,7 +334,7 @@ export async function captureNightOwlScreenshot(env,row,launcher){
  if(u.protocol!=='https:'||u.username||u.password)throw new Error('Night Owl screenshot URL must use HTTPS');
  const index=ROUNDS.indexOf(row?.time);
  if(index<0||!valid2d(row?.result))throw new Error('Published round required for screenshot');
- const browser=await puppeteer.launch(env.BROWSER);
+ const browser=await launchNightOwlBrowser(env.BROWSER,puppeteer);
  try{
   const page=await browser.newPage();
   await page.setViewport({width:500,height:1000,deviceScaleFactor:2,isMobile:true,hasTouch:true});
@@ -331,7 +364,9 @@ export async function captureNightOwlScreenshot(env,row,launcher){
 }
 export async function sendNightOwlLivePhoto(env,chatId,blob,row,isChannel,fetcher=fetch){
  async function send(premium){
-  const form=new FormData();form.set('chat_id',String(chatId));form.set('photo',blob,`nightowl-${row.date}-${row.time.replace(/[^0-9A-Z]/g,'-')}.png`);
+  const form=new FormData();form.set('chat_id',String(chatId));
+  if(typeof blob==='string')form.set('photo',blob);
+  else form.set('photo',blob,`nightowl-${row.date}-${row.time.replace(/[^0-9A-Z]/g,'-')}.png`);
   const {caption,entities}=nightOwlCaptionPayload(row,isChannel,premium);
   form.set('caption',caption);
   if(entities.length)form.set('caption_entities',JSON.stringify(entities));
@@ -381,7 +416,7 @@ export async function runNightOwlLiveScheduled(env,now=new Date(),deps={}){
   const rows=(await (deps.fetchRows?deps.fetchRows(slot.date):apiRows(env,slot.date))).filter(r=>r.date===slot.date&&valid2d(r.result));
   // On upgrade or initial startup, baseline all existing published rows without spamming history.
   if(!await setting(env,'live_initialized_v31')){
-   for(const row of rows){
+   for(const row of rows.filter(r=>ROUNDS.indexOf(r.time)<=ROUNDS.indexOf(slot.time))){
     for(const target of allTargets)await env.DB.prepare('INSERT OR IGNORE INTO nightowl_live_claims(result_date,round_time,chat_id,result) VALUES(?,?,?,?)').bind(row.date,row.time,target.id,row.result).run();
    }
    await put(env,'live_initialized_v31','1');
@@ -391,8 +426,10 @@ export async function runNightOwlLiveScheduled(env,now=new Date(),deps={}){
   const row=rows.find(r=>r.time===slot.time);
   if(!row)return {status:'waiting',sent:0};
   const published=utcMillis(row.published_at||row.source_updated_at);
-  const slotStart=Date.parse(slot.date+'T'+(slot.time==='12:00 AM'?'00:00:00':String(17+ROUNDS.indexOf(slot.time))+':00:00')+'+06:30')+(slot.time==='12:00 AM'?86400000:0);
-  if(Number.isFinite(published)&&(published<slotStart||published>now.getTime()+60000))return {status:'waiting',sent:0};
+  // updated_at can be an admin pre-entry, not the publication time. The current
+  // Myanmar slot and BOTH official website DOM values gate actual delivery.
+  // Preserve the future timestamp sanity check; never post a future round.
+  if(Number.isFinite(published)&&published>now.getTime()+60000)return {status:'waiting',sent:0};
   const pending=[];
   for(const target of targets){
    // Treat any earlier successful delivery or claim for this round as done,
@@ -402,16 +439,32 @@ export async function runNightOwlLiveScheduled(env,now=new Date(),deps={}){
    if(!done)pending.push(target);
   }
   if(!pending.length)return {status:'already-sent',sent:0};
-  const blob=await (deps.capture?deps.capture(row):captureNightOwlScreenshot(env,row));
+  const cache=readJsonSetting(await setting(env,LIVE_PHOTO_CACHE_KEY));
+  const cached=cache.date===row.date&&cache.time===row.time&&cache.result===row.result&&typeof cache.fileId==='string'&&cache.fileId;
+  let blob=cached||null;
+  if(!blob){
+   const retry=readJsonSetting(await setting(env,LIVE_BROWSER_RETRY_KEY));
+   if(Number(retry.retryAt)>now.getTime())return {status:'browser-cooldown',sent:0,retryAt:new Date(retry.retryAt).toISOString()};
+   try{blob=await (deps.capture?deps.capture(row):captureNightOwlScreenshot(env,row));}
+   catch(e){return await delayLiveBrowser(env,now,e,retry);}
+   await del(env,LIVE_BROWSER_RETRY_KEY);
+  }
   let sent=0;const failures=[];
   for(const target of pending){
    const args=[row.date,row.time,target.id,row.result];
    const claim=await env.DB.prepare('INSERT OR IGNORE INTO nightowl_live_claims(result_date,round_time,chat_id,result) VALUES(?,?,?,?)').bind(...args).run();
    if(!Number(claim?.meta?.changes||0))continue;
    try{
-    await (deps.sender||sendNightOwlLivePhoto)(env,target.id,blob,row,target.type==='channel',deps.fetcher||fetch);
+    const receipt=await (deps.sender||sendNightOwlLivePhoto)(env,target.id,blob,row,target.type==='channel',deps.fetcher||fetch);
     await env.DB.prepare('INSERT OR IGNORE INTO nightowl_live_deliveries(result_date,round_time,chat_id,result) VALUES(?,?,?,?)').bind(...args).run();
     sent++;
+    // Telegram's own file_id reuses exactly the same screenshot for later
+    // destinations and safe retries. No additional browser is needed.
+    const fileId=receipt?.result?.photo?.at(-1)?.file_id;
+    if(typeof fileId==='string'&&fileId){
+     blob=fileId;
+     await put(env,LIVE_PHOTO_CACHE_KEY,JSON.stringify({date:row.date,time:row.time,result:row.result,fileId})).catch(e=>console.warn('Night Owl screenshot cache write failed',err(env,e)));
+    }
    }catch(e){
     if(e.definitelyRejected)await env.DB.prepare('DELETE FROM nightowl_live_claims WHERE result_date=? AND round_time=? AND chat_id=? AND result=?').bind(...args).run();
     failures.push(target.type+' '+target.id+': '+err(env,e));
