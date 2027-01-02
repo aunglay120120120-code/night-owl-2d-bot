@@ -54,6 +54,18 @@ try{
   assert.equal(keyboard.filter(x=>x.callback_data.startsWith('no:one:')).length,7);
   assert.ok(keyboard.some(x=>x.callback_data==='admin:ss'));
   assert.ok(keyboard.some(x=>x.callback_data==='admin:targets'));
+  assert.ok(keyboard.some(x=>x.callback_data==='admin:captiontest'));
+  let captionTestStart=sent.length;
+  await handleUpdate(env,callback('admin:captiontest'));
+  const captionTestCalls=sent.slice(captionTestStart).filter(x=>x.method==='sendMessage');
+  assert.ok(captionTestCalls.every(x=>x.p.chat_id===99));
+  const titlePreview=captionTestCalls.find(x=>x.p.entities?.some(e=>e.type==='custom_emoji'));
+  assert.equal(titlePreview.p.entities.filter(e=>e.type==='custom_emoji').length,33);
+  assert.ok(titlePreview.p.text.includes('12:00 AM')&&titlePreview.p.text.includes('40 ထွက်ပါတယ်ရှင့်..'));
+  captionTestStart=sent.length;
+  await handleUpdate(env,{callback_query:{id:'fake',from:{id:5},message:{chat:{id:5,type:'private'}},data:'admin:captiontest'}});
+  assert.ok(!sent.slice(captionTestStart).some(x=>x.method==='sendMessage'));
+
   await handleUpdate(env,{callback_query:{id:'fake',from:{id:5},message:{chat:{id:5,type:'private'}},data:'admin:pause'}});
   assert.equal(await setting(env,'auto_paused'),null);
   await handleUpdate(env,callback('admin:pause'));

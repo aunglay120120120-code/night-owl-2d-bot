@@ -325,7 +325,7 @@ await assert.rejects(captureNightOwlScreenshot({BROWSER:{}},liveRows[1],launcher
 assert.equal(cropped,1);assert.equal(closed,2);
 // Exact destination-specific plain captions, premium entities and safe fallback.
 const example={date:'2027-01-01',time:'06:00 PM',result:'67'};
-const channelExpected='🚨 ညဇီးကွက် 2D Live RESULT 🎆\n\n🗓 1-1-2027 ✅✅\n\n6:00 PM ထွက်ဂဏန်း ⤵️⤵️\n\n➡️ 6️⃣7️⃣ ထွက်ပါတယ်ရှင့်..\n\n💌 ဆက်သွယ်မေးမြန်းရန် ⤵️\n\n　　👤 @NightOwl2D2027 👮\n\n　　👤 @Night2D2027 👮‍♂️\n\n📢 ချန်နယ် ဂျိုင်းရန် ⤵️\n\n　📎 https://t.me/Nightowl2d24\n\n🌜 ညဇီးကွက် 2D  Official Live';
+const channelExpected='🚨 Night Owl 2D Live RESULT 🎆\n\n🗓 1-1-2027 ✅\n\n　　🌜 Night Owl 2D 95z 🌛\n\n6:00 PM ထွက်ဂဏန်း 👇👇\n\n👉 67 ထွက်ပါတယ်ရှင့်..\n\n💌 ဆက်သွယ်မေးမြန်းရန် 👇👇\n\n　　👤 @NightOwl2D2027\n\n　　👤 @Night2D2027\n\n📢 ချန်နယ် ဂျိုင်းရန် 👇\n\n📎 https://t.me/Nightowl2d24\n\n　　🌜 ညဇီးကွက် 2D Official Live';
 const groupExpected='🚨 ညဇီးကွက် 2D Live RESULT 🎆\n\n🗓 1-1-2027 ✅✅\n\n6:00 PM ထွက်ဂဏန်း ⤵️⤵️\n\n➡️ 6️⃣7️⃣ ထွက်ပါတယ်ရှင့်..\n\n🌜 ညဇီးကွက် 2D 🟢 Official Live 🟢';
 assert.equal(nightOwlResultCaption(example,true),channelExpected);
 assert.equal(nightOwlResultCaption(example,false),groupExpected);
@@ -354,12 +354,25 @@ for(let n=0;n<100;n++){
  assert.ok(nightOwlResultCaption({...example,result},false).includes(emoji+' ထွက်ပါတယ်ရှင့်..'));
 }
 const premium=nightOwlCaptionPayload(example,true,true);
-assert.equal(premium.caption.split('\n\n').length,10);
-assert.equal(channelExpected.split('\n\n').length,10);
+assert.equal(premium.caption.split('\n\n').length,11);
+assert.equal(channelExpected.split('\n\n').length,11);
 assert.ok(premium.caption.includes('@NightOwl2D2027')&&premium.caption.includes('@Night2D2027'));
 assert.ok(premium.entities.some(e=>e.type==='bold'&&premium.caption.slice(e.offset,e.offset+e.length)==='ဆက်သွယ်မေးမြန်းရန်'));
-assert.ok(premium.entities.filter(e=>e.custom_emoji_id==='5447400553019644581').length===2);
-assert.equal(premium.entities.filter(e=>e.custom_emoji_id==='6111635279913685573').length,2);
+const titleIds=premium.entities.filter(e=>e.type==='custom_emoji');
+assert.equal(titleIds.length,33);
+assert.equal(new Set(titleIds.map(e=>e.custom_emoji_id)).size,33);
+assert.deepEqual(premium.caption.split('\n\n').filter(line=>line.includes('❗️')).map(line=>line.match(/❗️/gu).length),[10,7,7,9]);
+assert.deepEqual([titleIds[0],titleIds[9],titleIds[10],titleIds[16],titleIds[17],titleIds[23],titleIds[24],titleIds[32]].map(e=>e.custom_emoji_id),['6181606245695235146','6181275683537299161','6181710085119550775','6179159604690167119','6178947020988883109','6181406108809175540','6181249845014045480','6181201591056474139']);
+for(const e of titleIds)assert.equal(premium.caption.slice(e.offset,e.offset+e.length),'❗️');
+assert.equal(premium.entities.filter(e=>e.type==='mention').length,2);
+assert.equal(premium.entities.filter(e=>e.type==='url').length,1);
+for(const time of ROUNDS)for(const result of ['00','09','40','99']){
+ const p=nightOwlCaptionPayload({...example,time,result},true,true);
+ assert.ok(p.caption.includes(time.replace(/^0/,'')+' ထွက်ဂဏန်း'));
+ assert.ok(p.caption.includes(result+' ထွက်ပါတယ်ရှင့်..'));
+ assert.ok(p.caption.length<=1024);
+}
+
 let calls=[];
 const photoMock=async(url,opts)=>{calls.push({url,form:opts.body});return {ok:true,json:async()=>({ok:true})};};
 await sendNightOwlLivePhoto(env,'-1002',new Blob(['png']),example,true,photoMock);
