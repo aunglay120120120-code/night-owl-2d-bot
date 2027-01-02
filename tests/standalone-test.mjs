@@ -35,7 +35,7 @@ try{
   assert.equal((await worker.fetch(new Request('https://example.test/setup-webhook',{method:'POST'}),env,{})).status,401);
   const setup=await worker.fetch(new Request('https://example.test/setup-webhook',{method:'POST',headers:{Authorization:'Bearer mock-setup'}}),env,{});
   assert.equal(setup.status,200);
-  assert.deepEqual(sent.find(x=>x.method==='setWebhook').p.allowed_updates,['message','callback_query','my_chat_member']);
+  assert.deepEqual(sent.find(x=>x.method==='setWebhook').p.allowed_updates,['message','edited_message','callback_query','my_chat_member']);
   assert.equal(sent.find(x=>x.method==='setWebhook').p.url,'https://example.test/webhook');
   await membership(env,{chat:{id:-1001,type:'supergroup'},from:{id:5},new_chat_member:{status:'administrator'}});
   assert.equal((await liveTargets(env)).length,0);
