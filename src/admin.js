@@ -1,3 +1,4 @@
+import {greetingMenu,greetingCallback,captureGreetingPhoto,cancelGreetingDraft} from './nightowl-greetings.js';
 import {stickerMenu,stickerCallback,captureSticker,confirmSticker,handleReceiptSticker,captureReceiptTest} from './nightowl-stickers.js';
 import {
   tg, setting, put, del, menu, isAdmin, ensureNightSchema, registerTarget, removeTarget,
@@ -341,10 +342,12 @@ export async function membership(env, update) {
 
 async function callback(env,q) {
   const value=String(q.data||'');
+  if(!value.startsWith('greeting:')&&isAdmin(env,q.from?.id)&&q.message?.chat?.type==='private')await cancelGreetingDraft(env,q.message.chat.id);
   if (value.startsWith('no:')) return nightOwlCallback(env,q,enqueue);
   await tg(env,'answerCallbackQuery',{callback_query_id:q.id}).catch(()=>{});
   if (!isAdmin(env,q.from?.id) || q.message?.chat?.type!=='private') return;
   const chat=q.message.chat.id;
+  if(value.startsWith('greeting:'))return greetingCallback(env,chat,value);
   if(value.startsWith('payment:'))return handlePaymentCallback(env,chat,value);
   if(value.startsWith('sticker:')){if(await confirmSticker(env,chat,value))return;return stickerCallback(env,chat,value);}
   if(value==='admin:menu')return menu(env,chat);
@@ -385,8 +388,11 @@ export async function handleUpdate(env, update) {
     if(command==='/start')await send(env,msg.chat.id,'🦉 Night Owl 2D 95Z\nNight Owl result website: '+(env.NIGHT_OWL_SCREENSHOT_URL||WEBSITE));
     return;
   }
+  if(command&&['/payment','/stickers','/prayers','/start','/test','/admin','/menu'].includes(command))await cancelGreetingDraft(env,msg.chat.id);
   if(command==='/payment')return paymentMenu(env,msg.chat.id);
   if(command==='/stickers')return stickerMenu(env,msg.chat.id);
+  if(command==='/prayers')return greetingMenu(env,msg.chat.id);
+  if(await captureGreetingPhoto(env,msg))return;
   if(await captureSticker(env,msg))return;
   if(await captureReceiptTest(env,msg))return;
   if(['/start','/test','/admin','/menu'].includes(command))return menu(env,msg.chat.id);

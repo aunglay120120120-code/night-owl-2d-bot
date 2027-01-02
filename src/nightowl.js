@@ -575,6 +575,7 @@ Test Date: ${reportDate()}`,reply_markup:{inline_keyboard:[
  [{text:paused?'▶️ Start Auto':'⏸ Pause Auto',callback_data:paused?'admin:resume':'admin:pause'}],
  [{text:'💳 Payment Auto Reply',callback_data:'payment:menu'}],
  [{text:'🦉 Sticker Settings',callback_data:'sticker:menu'}],
+ [{text:'🙏 Prayer Settings',callback_data:'greeting:menu'}],
  [{text:'🔄 Refresh Menu',callback_data:'admin:menu'}]
  ]}});
 }

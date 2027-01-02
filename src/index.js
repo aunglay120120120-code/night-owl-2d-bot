@@ -1,3 +1,4 @@
+import {runGreetingScheduled} from './nightowl-greetings.js';
 import {runStickerScheduled} from './nightowl-stickers.js';
 import { ensureNightSchema, tg, runNightOwlLiveScheduled, runNightOwlScheduled, isAdmin } from './nightowl.js';
 import { handleUpdate, processJob, safeError } from './admin.js';
@@ -36,6 +37,7 @@ export async function runScheduled(env,now=new Date(),deps={}){
   // Check a fresh scheduled timestamp, not the host local timezone.
   for(const [key,fn] of [
     ['stickers',()=> (deps.stickers||runStickerScheduled)(env,now)],
+    ['greetings',()=> (deps.greetings||runGreetingScheduled)(env,now)],
     ['live',()=> (deps.live||runNightOwlLiveScheduled)(env,now)],
     ['daily',()=> (deps.daily||runNightOwlScheduled)(env,now)],
     ['admin',()=> (deps.jobs||processJob)(env,now)],
