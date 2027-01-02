@@ -1,6 +1,6 @@
 import {apiRows, fallbackPublication, isAdmin, myanmarParts, tg} from './nightowl.js';
 import {ROUNDS, shift, validDate} from './nightowl-layout.js';
-import {parseBetMessage} from './ledger/parser.js';
+import {parseBetMessage} from './ledger-parser.js';
 
 // Match existing close stickers (last three closes are :45). All times MMT.
 const closes=[56,56,56,56,56,45,45,45];
