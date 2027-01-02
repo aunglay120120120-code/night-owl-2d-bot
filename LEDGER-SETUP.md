@@ -1,6 +1,6 @@
 # Night Owl TT/P ledger update
 - Existing settings, D1, receipts/prayers/stickers/results are preserved. This is an additive patch; do NOT delete the existing database or repository files.
-- Upload the extracted files maintaining directories (including src/ledger/), let GitHub Actions turn green.
+- Upload the extracted files maintaining only the src/ and tests/ directories (no nested src/ledger/ folder needed), let GitHub Actions turn green.
 - Open the existing Worker /setup and submit your existing setup key once to refresh the webhook update types (edited_message added). No token sharing. Keep the bot as Group admin so it sees ordinary messages.
 - In the intended existing registered Group, send /ledgeron as configured bot admin (register with /nightowl first if needed). Other groups are OFF by default. /ledgerstatus checks, /ledgeroff stops new intake without deleting records. Enable before opening time. No retroactive imports.
 - /ledgertest 67®500 (private admin chat) is a no-write calculator preview: TT = 1,000, 67=500 and 76=500.

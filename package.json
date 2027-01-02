@@ -7,7 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "check": "node --check src/nightowl-stickers.js && node --check src/index.js && node --check src/admin.js && node --check src/nightowl.js && node --check src/nightowl-layout.js && node --check src/missing-stats.js && node --check deploy.mjs && node --check src/nightowl-ledger.js && node --check src/ledger/parser.js && node --check src/ledger/rules.js && node --check src/ledger/calculator.js",
+    "check": "node --check src/nightowl-stickers.js && node --check src/index.js && node --check src/admin.js && node --check src/nightowl.js && node --check src/nightowl-layout.js && node --check src/missing-stats.js && node --check deploy.mjs && node --check src/nightowl-ledger.js && node --check src/ledger-parser.js && node --check src/ledger-rules.js && node --check src/ledger-calculator.js",
     "test": "node tests/nightowl-test.mjs && node tests/standalone-test.mjs && node tests/ledger-test.mjs",
     "deploy": "node deploy.mjs",
     "db:create": "wrangler d1 create night-owl-2d-bot-db",
