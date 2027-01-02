@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
+import {greetingSlot,greetingPayload,runGreetingScheduled,sendGreeting} from '../src/nightowl-greetings.js';
+import {MORNING,NIGHT} from '../src/nightowl-greeting-text.js';
 import worker, { runScheduled } from '../src/index.js';
 import { STICKER_SCHEDULE, STICKER_LABELS, runStickerScheduled, handleReceiptSticker, receiptSender, detectReceipt, parseReceiptAnswer, classifyReceipt, captureReceiptTest } from '../src/nightowl-stickers.js';
 import { handleUpdate, processJob, membership } from '../src/admin.js';
@@ -79,6 +81,64 @@ try{
   const order=[];
   const r=await runScheduled(env,new Date(),{live:async()=>{order.push('live');return {status:'waiting'}},daily:async()=>{order.push('daily');return {status:'inactive'}},jobs:async()=>{order.push('admin');return {status:'idle'}}});
   assert.deepEqual(order,['live','daily','admin']);assert.equal(r.admin.status,'idle');
+  // Prayer setup, calendar rotation, private test, fallback, and independent pause.
+  assert.equal(MORNING.length,7);assert.equal(NIGHT.length,7);
+  assert.equal(new Set([...MORNING,...NIGHT]).size,14);
+  assert.deepEqual(greetingSlot(new Date('2027-01-04T05:00:00+06:30')),{period:'morning',day:0,date:'2027-01-04'});
+  assert.deepEqual(greetingSlot(new Date('2027-01-05T00:30:00+06:30')),{period:'night',day:0,date:'2027-01-04'});
+  assert.deepEqual(greetingSlot(new Date('2027-01-04T00:30:00+06:30')),{period:'night',day:6,date:'2027-01-03'});
+  assert.equal(greetingSlot(new Date('2027-01-04T05:01:00+06:30')),null);
+  for(const source of [...MORNING,...NIGHT]){
+    const premium=greetingPayload(source,true),plain=greetingPayload(source,false);
+    assert.equal(premium.text,plain.text);assert.ok(!plain.text.includes('**'));
+    assert.ok(plain.text.includes('Night Owl 2D'));
+    assert.ok(!plain.entities.some(e=>e.type==='custom_emoji'));
+    for(const e of premium.entities)assert.ok(e.offset>=0&&e.offset+e.length<=premium.text.length);
+    assert.ok(premium.text.length<4096);
+  }
+  await handleUpdate(env,callback('greeting:enable:on'));
+  assert.equal(await setting(env,'greeting:v1:enabled'),null);
+  for(const period of ['morning','night'])for(let day=0;day<7;day++){
+    await handleUpdate(env,callback('greeting:set:'+period+':'+day));
+    await handleUpdate(env,{message:{chat:privateChat,from:{id:99},photo:[{file_id:'prayer-'+period+'-'+day}]}});
+    assert.equal(await setting(env,'greeting:v1:file:'+period+':'+day),'prayer-'+period+'-'+day);
+  }
+  let prayerStart=sent.length;
+  await handleUpdate(env,callback('greeting:test:morning:1'));
+  assert.equal(sent.slice(prayerStart).find(x=>x.method==='sendPhoto').p.chat_id,99);
+  await handleUpdate(env,callback('greeting:enable:on'));
+  assert.equal(await setting(env,'greeting:v1:enabled'),'1');
+  const morning=new Date('2027-01-04T05:00:00+06:30');
+  prayerStart=sent.length;
+  assert.equal((await runGreetingScheduled(env,morning)).sent,2);
+  assert.equal(sent.slice(prayerStart).filter(x=>x.method==='sendPhoto').length,2);
+  assert.equal(sent.slice(prayerStart).filter(x=>x.method==='sendMessage').length,2);
+  assert.equal((await runGreetingScheduled(env,morning)).status,'already-sent');
+  const night=new Date('2027-01-05T00:30:00+06:30');
+  prayerStart=sent.length;
+  assert.equal((await runGreetingScheduled(env,night)).sent,2);
+  assert.ok(sent.slice(prayerStart).filter(x=>x.method==='sendPhoto').every(x=>x.p.photo==='prayer-night-0'));
+  // All later weekdays select their own image and text.
+  for(let day=1;day<7;day++){
+    const t=new Date('2027-01-04T05:00:00+06:30');t.setUTCDate(t.getUTCDate()+day);
+    prayerStart=sent.length;
+    assert.equal((await runGreetingScheduled(env,t)).sent,2);
+    assert.ok(sent.slice(prayerStart).filter(x=>x.method==='sendPhoto').every(x=>x.p.photo==='prayer-morning-'+day));
+  }
+  const fakeBefore=globalThis.fetch;let fallbackCalls=[];
+  try{
+    globalThis.fetch=async(url,opts)=>{
+      const p=JSON.parse(opts.body);fallbackCalls.push(p);
+      if(p.caption_entities?.some(e=>e.type==='custom_emoji'))return Response.json({ok:false,error_code:400,description:'custom emoji denied'},{status:400});
+      return Response.json({ok:true,result:{message_id:5}});
+    };
+    await sendGreeting(env,99,'morning',1,'test-photo');
+    assert.equal(fallbackCalls.length,2);
+    assert.equal(fallbackCalls[0].caption,fallbackCalls[1].caption);
+    assert.ok(fallbackCalls[1].caption_entities.every(e=>e.type==='bold'));
+  }finally{globalThis.fetch=fakeBefore;}
+  await handleUpdate(env,callback('greeting:enable:off'));
+  assert.equal((await runGreetingScheduled(env,morning)).status,'paused');
   // Sticker mapping is restricted to private authorized admins and exact pack.
   assert.equal(Object.keys(STICKER_SCHEDULE).length,16);
   assert.equal(STICKER_SCHEDULE['21:45'],'close');
