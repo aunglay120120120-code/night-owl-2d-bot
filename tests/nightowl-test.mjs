@@ -75,6 +75,21 @@ for(const k of KINDS.filter(k=>k.startsWith('pair_'))){
 }
 const stats=Object.fromEntries(missingStats([{date,time:ROUNDS[0],result:'00'},{date:shift(date,-1),time:ROUNDS[1],result:'12'}],date));
 assert.equal(stats['ပျောက်သီး 0'],0);assert.equal(stats['ပျောက်သီး 1'],1);assert.equal(stats['ပျောက်သီး 9'],'≥2');
+// Exact user-supplied Myanmar nakhat pairs, in both directions.
+for(let n=0;n<100;n++){
+ const result=String(n).padStart(2,'0');
+ const pairs=new Set('07 70 18 81 24 42 35 53 69 96'.split(' '));
+ const resultStats=Object.fromEntries(missingStats([{date,time:ROUNDS[0],result}],date));
+ assert.equal(resultStats['နက္ခတ်'],pairs.has(result)?0:'≥1',result);
+}
+const nakhatDates=[
+ ['2026-12-30','83 65 98 13 45 07 71 51'],
+ ['2026-12-31','29 48 72 97 63 77 82 13'],
+ ['2027-01-01','05 72 67 12 34 97 33 40']
+].flatMap(([date,values])=>values.split(' ').map((result,i)=>({date,time:ROUNDS[i],result})));
+assert.equal(Object.fromEntries(missingStats(nakhatDates,'2027-01-01'))['နက္ခတ်'],2);
+assert.ok(missingSections(nakhatDates,'2027-01-01')[2].lines.some(line=>line.includes('နက္ခတ်')&&line.includes('၂ရက်မြောက်')));
+
 assert.deepEqual(groupMissing([['ပျောက်သီး 1',2],['ပျောက်သီး 2',2],['ပျောက်သီး 3',0]],'ပျောက်သီး'),[{value:2,names:['1','2']}]);
 // V27: centered Burmese missing card, with no tabular panels, retaining the exact streak values.
 const missingDemo=[{date,time:ROUNDS[0],result:'00'},{date:shift(date,-1),time:ROUNDS[1],result:'12'}];
