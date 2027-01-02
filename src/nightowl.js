@@ -189,7 +189,7 @@ export async function renderReport(env,rows,date,kinds=KINDS){
 }
 export function albumCaption(date,kinds,preview,count,now=new Date()){
  const names=kinds.map(k=>LABELS[KINDS.indexOf(k)]).join(' · ');
- return `🦉 Night Owl 2D 95Z\n📅 ${(preview?date:myanmarParts(now).date).split('-').reverse().join('.')}\nReport date: ${date.split('-').reverse().join('.')}\n${names}\n${preview?`Published results: ${count}/8 · Test only`:'🌙 Daily Report · Myanmar Time 2:00 AM'}`;
+ return `🦉 Night Owl 2D 95Z\n📅 ${myanmarParts(now).date.split('-').reverse().join('.')}\nReport date: ${date.split('-').reverse().join('.')}\n${names}\n${preview?`Published results: ${count}/8 · Test only`:'🌙 Daily Report · Myanmar Time 2:00 AM'}`;
 }
 export async function sendPhotos(env,chatId,blobs,date,kinds,preview,count,fetcher=fetch){
  if(!blobs.length||blobs.length!==kinds.length)throw new Error('Invalid report image count');
