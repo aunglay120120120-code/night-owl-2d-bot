@@ -1,3 +1,4 @@
+import {runLedgerScheduled} from './nightowl-ledger.js';
 import {runGreetingScheduled} from './nightowl-greetings.js';
 import {runStickerScheduled} from './nightowl-stickers.js';
 import { ensureNightSchema, tg, runNightOwlLiveScheduled, runNightOwlScheduled, isAdmin } from './nightowl.js';
@@ -38,6 +39,7 @@ export async function runScheduled(env,now=new Date(),deps={}){
   for(const [key,fn] of [
     ['stickers',()=> (deps.stickers||runStickerScheduled)(env,now)],
     ['greetings',()=> (deps.greetings||runGreetingScheduled)(env,now)],
+    ['ledger',()=> (deps.ledger||runLedgerScheduled)(env,now)],
     ['live',()=> (deps.live||runNightOwlLiveScheduled)(env,now)],
     ['daily',()=> (deps.daily||runNightOwlScheduled)(env,now)],
     ['admin',()=> (deps.jobs||processJob)(env,now)],
