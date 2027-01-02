@@ -20,7 +20,7 @@ export async function setupWebhook(env,origin){
   await ensureNightSchema(env);
   await tg(env,'setWebhook',{
     url:origin+'/webhook', secret_token:env.WEBHOOK_SECRET,
-    allowed_updates:['message','callback_query','my_chat_member'],drop_pending_updates:false,
+    allowed_updates:['message','edited_message','callback_query','my_chat_member'],drop_pending_updates:false,
   });
   await tg(env,'setMyCommands',{commands:[
     {command:'start',description:'Open Night Owl bot'},

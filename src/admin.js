@@ -1,3 +1,4 @@
+import {handleLedgerMessage} from './nightowl-ledger.js';
 import {greetingMenu,greetingCallback,captureGreetingPhoto,cancelGreetingDraft} from './nightowl-greetings.js';
 import {stickerMenu,stickerCallback,captureSticker,confirmSticker,handleReceiptSticker,captureReceiptTest} from './nightowl-stickers.js';
 import {
@@ -396,12 +397,14 @@ export async function handleUpdate(env, update) {
   await ensureNightSchema(env);
   if(update.my_chat_member)return membership(env,update.my_chat_member);
   if(update.callback_query)return callback(env,update.callback_query);
+  if(update.edited_message){await handleLedgerMessage(env,update.edited_message,{edited:true,updateId:update.update_id});return;}
   const msg=update.message;
   if(!msg?.chat)return;
   const command=String(msg.text||'').trim().split(/\s+/)[0].split('@')[0].toLowerCase();
   if(await nightOwlMessage(env,msg,enqueue))return;
   if(await handlePaymentGroup(env,msg))return;
   if(await handleReceiptSticker(env,msg))return;
+  if(await handleLedgerMessage(env,msg,{updateId:update.update_id}))return;
   if(msg.chat.type!=='private')return;
   if(!isAdmin(env,msg.from?.id)){
     if(command==='/start')await send(env,msg.chat.id,'🦉 Night Owl 2D 95Z\nNight Owl result website: '+(env.NIGHT_OWL_SCREENSHOT_URL||WEBSITE));
