@@ -43,7 +43,7 @@ export async function ensureLedger(env){
  if(!schemas.has(env.DB))schemas.set(env.DB,env.DB.batch(SCHEMA.map(q=>env.DB.prepare(q))).catch(e=>{schemas.delete(env.DB);throw e;}));
  await schemas.get(env.DB);
 }
-const normalized=t=>String(t||'').replace(/[၀-၉]/g,d=>String(d.charCodeAt(0)-0x1040)).trim();
+const normalized=t=>String(t||'').replace(/[၀-၉]/g,d=>String(d.charCodeAt(0)-0x1040)).replace(/နတ်ခတ်/gu,'နက္ခတ်').trim();
 const ruleWords=/(?:အခွေ|ခွေ|ကပ်|န[က္ခ]+တ်|နခတ်|ပါဝါ|ဆယ်ပြည့်|ညီကို|အပူး|စုံပူး|မပူး|မမ|စုံစုံ|စုံမ|မစုံ|ဘရိတ်|ပါတ်|ပတ်|ထိပ်|ပိတ်|နောက်|ဒဲ့)/u;
 function looksLike(text){
  const s=normalized(text);
@@ -141,6 +141,39 @@ export function circledNumber(n){
  if(n>=51&&n<=99)return String(n).split('').map(d=>'⓪①②③④⑤⑥⑦⑧⑨'[Number(d)]).join('');
  return '('+n+')';
 }
+// Display-only split. Every candidate is re-parsed using the original
+// amount, and must reproduce the entire original number multiset exactly,
+// including duplicates. Never alter the saved ledger, TT, P or CC.
+function splitTTItem(item){
+ const original=item.label.trim();
+ const candidates=[];
+ if(item.rule==='compound_fixed'||item.rule==='compound_fixed_reverse'){
+  const reverse=item.rule==='compound_fixed_reverse';
+  const compact=original.replace(/[\s/,:-]+/gu,'').replace(/[Rr®Ⓡ]$/u,'');
+  const tokens=/^(အပူးစုံ|ပူးစုံ|စုံစုံ|မစုံ|စုံမ|မစ|စမ|မမ|စုံပူး|မပူး|ပါဝါ|ပါ|ညီကို|နက္ခတ်|နခတ်|နတ်|အပူး|ပူး)/u;
+  let rest=compact;
+  while(rest){
+   const m=rest.match(tokens);if(!m)return [item];
+   const name=({'နခတ်':'နက္ခတ်','နတ်':'နက္ခတ်','ပါ':'ပါဝါ','ပူး':'အပူး','မစ':'မစုံ'})[m[1]]||m[1];
+   candidates.push(name+(reverse?'R':''));
+   rest=rest.slice(m[1].length);
+  }
+ }else if(item.rule==='ထိပ်'||item.rule==='ပိတ်'){
+  const m=original.match(/^([0-9]{4,})\s*(ထိပ်|ပိတ်|ht|pt)$/iu);
+  if(m)for(const group of m[1].match(/.{1,3}/g))candidates.push(group+item.rule);
+ }
+ if(candidates.length<2)return [item];
+ try{
+  const parts=candidates.flatMap(x=>parseBetMessage(x+' '+item.amountPerNumber).items);
+  const originalNumbers=[...item.numbers].sort().join(',');
+  const displayNumbers=parts.flatMap(x=>x.numbers).sort().join(',');
+  const sameAmount=parts.every(x=>x.amountPerNumber===item.amountPerNumber);
+  const sameTotal=parts.reduce((a,x)=>safeAdd(a,x.totalAmount),0)===item.totalAmount;
+  const sameCount=parts.reduce((a,x)=>safeAdd(a,x.count),0)===item.count;
+  if(sameAmount&&sameTotal&&sameCount&&originalNumbers===displayNumbers)return parts;
+ }catch{}
+ return [item];
+}
 export function personalTTText(slot,name,entries,total){
  const items=[];let checked=0;
  for(const e of entries){
@@ -151,7 +184,7 @@ export function personalTTText(slot,name,entries,total){
    if(Object.keys(saved).length!==Object.keys(calc.amounts).length||Object.entries(calc.amounts).some(([n,v])=>saved[n]!==v))throw new Error('Saved numbers differ');
   }
   checked=safeAdd(checked,calc.total);
-  items.push(...parsed.items);
+  items.push(...parsed.items.flatMap(splitTTItem));
  }
  if(checked!==total)throw new Error('Displayed total differs');
  return [
@@ -208,8 +241,8 @@ export async function dailyLedger(env,chat,date){
  const map=new Map(results.map(r=>[r.round_time,r]));
  const cfg=await env.DB.prepare('SELECT enabled_at FROM no_ledger_enabled WHERE chat_id=?').bind(chat).first();
  return header(date)+'\n━━━━━━━━━━━━━━\n\n'+ROUNDS.map(t=>{
-  const r=map.get(t),short=label(t).replace(':00 ','');if(!r)return '⏳ '+short+' / T = — / P = —';
-  return (r.tt!==null&&r.p!==null?'✅':'🟡')+' '+short+' / T = '+(r.tt===null?'—':money(r.tt))+' / '+(r.result||'')+'P = '+(r.p===null?'—':money(r.p))+(cfg?.enabled_at>startMs(date,ROUNDS.indexOf(t))?' ⚠️':'');
+  const r=map.get(t),short=label(t);if(!r)return '⏳ '+short+' — T / P';
+  return (r.tt!==null&&r.p!==null?'✅':'🟡')+' '+short+'\nT = '+(r.tt===null?'—':money(r.tt))+' / '+(r.result||'')+'P = '+(r.p===null?'—':money(r.p))+(cfg?.enabled_at>startMs(date,ROUNDS.indexOf(t))?' ⚠️':'');
  }).join('\n\n')+'\n\n━━━━━━━━━━━━━━\nစာရင်းတွက်ပြီး — '+results.filter(r=>r.tt!==null&&r.p!==null).length+'/8 ကြိမ်\n\n⚠️ အကြိမ်စပြီးမှ စာရင်းဖွင့်ခဲ့ပါက လက်ခံရရှိသည့်စာရင်းသာ။\n\n✅ တွက်ချက်ပြီးသာ ဖြစ်သည်။ ငွေရှင်းပြီးကြောင်း မဟုတ်ပါ။';
 }
 async function queueLedgerReport(env,chat,slot,isP,now){
@@ -219,6 +252,40 @@ async function queueLedgerReport(env,chat,slot,isP,now){
  tt_done=MAX(tt_done,excluded.tt_done),p_done=MAX(p_done,excluded.p_done),
  due_at=COALESCE(due_at,CASE WHEN MAX(tt_done,excluded.tt_done)=1 AND MAX(p_done,excluded.p_done)=1 THEN ? END)`).bind(chat,slot.date,slot.time,tt,p,now.getTime()+180000).run();
 }
+// Manual and scheduled delivery share one atomic per-round claim.
+async function dispatchLedgerReport(env,chat,date,time){
+ const keys=[chat,date,time];
+ const claim=await env.DB.prepare("UPDATE no_ledger_dispatch SET status='sending' WHERE chat_id=? AND round_date=? AND round_time=? AND status='pending' AND tt_done=1 AND p_done=1 AND due_at IS NOT NULL").bind(...keys).run();
+ if(!claim.meta?.changes){
+  const row=await env.DB.prepare('SELECT status,tt_done,p_done,due_at FROM no_ledger_dispatch WHERE chat_id=? AND round_date=? AND round_time=?').bind(...keys).first();
+  if(!row||!row.tt_done||!row.p_done||row.due_at===null)return 'not-ready';
+  return row.status==='pending'?'busy':row.status==='sent'?'already-sent':row.status;
+ }
+ let text;
+ try{
+  const saved=await env.DB.prepare('SELECT tt,p,result FROM no_ledger_reports WHERE chat_id=? AND round_date=? AND round_time=?').bind(...keys).first();
+  const entries=(await env.DB.prepare(activeEntriesSQL+' ORDER BY e.message_id').bind(...keys).all()).results||[];
+  if(!saved||!/^\d{2}$/.test(saved.result))throw new Error('Report missing');
+  const sum=totalsByUser(entries,saved.result);
+  if(saved.tt!==sum.tt||saved.p!==sum.p)throw new Error('Report totals changed');
+  text=await dailyLedger(env,chat,date);
+ }catch(e){
+  await env.DB.prepare("UPDATE no_ledger_dispatch SET status='failed' WHERE chat_id=? AND round_date=? AND round_time=?").bind(...keys).run();
+  console.error('Ledger report verification failed');return 'failed';
+ }
+ try{
+  await ledgerSend(env,{chat_id:chat,text});
+  await env.DB.prepare("UPDATE no_ledger_dispatch SET status='sent' WHERE chat_id=? AND round_date=? AND round_time=?").bind(...keys).run();
+  return 'sent';
+ }catch(e){
+  // A definite Telegram rejection is safe to retry. An uncertain response
+  // is not retried automatically (nor via Report now), avoiding duplicates.
+  const status=e.definitelyRejected?'pending':'unknown';
+  await env.DB.prepare("UPDATE no_ledger_dispatch SET status=? WHERE chat_id=? AND round_date=? AND round_time=?").bind(status,...keys).run();
+  console.error('Ledger report send failed');
+  return status==='pending'?'retry':'unknown';
+ }
+}
 export async function runLedgerScheduled(env,now=new Date()){
  if(!env.DB||!env.BOT_TOKEN)return {status:'inactive'};
  const existing=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='no_ledger_enabled'").first();
@@ -227,31 +294,7 @@ export async function runLedgerScheduled(env,now=new Date()){
  const due=(await env.DB.prepare(`SELECT d.chat_id,d.round_date,d.round_time FROM no_ledger_dispatch d INNER JOIN nightowl_groups g ON g.chat_id=d.chat_id WHERE d.status='pending' AND d.due_at<=? AND d.tt_done=1 AND d.p_done=1 ORDER BY d.due_at LIMIT 20`).bind(now.getTime()).all()).results||[];
  let sent=0;
  for(const row of due){
-  const keys=[row.chat_id,row.round_date,row.round_time];
-  const claim=await env.DB.prepare("UPDATE no_ledger_dispatch SET status='sending' WHERE chat_id=? AND round_date=? AND round_time=? AND status='pending'").bind(...keys).run();
-  if(!claim.meta?.changes)continue;
-  let text;
-  try{
-   const saved=await env.DB.prepare('SELECT tt,p,result FROM no_ledger_reports WHERE chat_id=? AND round_date=? AND round_time=?').bind(...keys).first();
-   const entries=(await env.DB.prepare(activeEntriesSQL+' ORDER BY e.message_id').bind(...keys).all()).results||[];
-   if(!saved||!/^\d{2}$/.test(saved.result))throw new Error('Report missing');
-   const sum=totalsByUser(entries,saved.result);
-   if(saved.tt!==sum.tt||saved.p!==sum.p)throw new Error('Report totals changed');
-   text=await dailyLedger(env,row.chat_id,row.round_date);
-  }catch(e){
-   await env.DB.prepare("UPDATE no_ledger_dispatch SET status='failed' WHERE chat_id=? AND round_date=? AND round_time=?").bind(...keys).run();
-   console.error('Ledger report verification failed');continue;
-  }
-  try{
-   await ledgerSend(env,{chat_id:row.chat_id,text});
-   await env.DB.prepare("UPDATE no_ledger_dispatch SET status='sent' WHERE chat_id=? AND round_date=? AND round_time=?").bind(...keys).run();
-   sent++;
-  }catch(e){
-   // A definite Telegram rejection is safe to retry. An uncertain response is
-   // not retried automatically, avoiding a duplicate report.
-   await env.DB.prepare("UPDATE no_ledger_dispatch SET status=? WHERE chat_id=? AND round_date=? AND round_time=?").bind(e.definitelyRejected?'pending':'unknown',...keys).run();
-   console.error('Ledger scheduled report send failed');
-  }
+  if(await dispatchLedgerReport(env,row.chat_id,row.round_date,row.round_time)==='sent')sent++;
  }
  return {status:sent?'sent':'idle',sent};
 }
@@ -277,9 +320,10 @@ export async function handleLedgerMessage(env,msg,{edited=false,updateId=0,now=n
  const chat=String(msg.chat.id);
  const control=['/ledgeron','/ledgeroff','/ledgerstatus'].includes(cmd);
  const cc=/^\/?cc$/.test(cmd);
+ const reportNow=/^\/?(?:report\s*now|ledgerreportnow)$/.test(cmd);
  const report=cmd.match(/^\/?(tt|p)(?:\s*all)?$/);
  const reportDate=cmd.match(/^\/ledgerreport(?: (\d{4}-\d{2}-\d{2}))?$/);
- if(!edited&&!control&&!cc&&!report&&!reportDate&&!looksLike(raw))return false;
+ if(!edited&&!control&&!cc&&!report&&!reportDate&&!reportNow&&!looksLike(raw))return false;
  if(!await env.DB.prepare('SELECT 1 FROM nightowl_groups WHERE chat_id=?').bind(chat).first())return false;
  await ensureLedger(env);
  const config=await env.DB.prepare('SELECT enabled_at,active FROM no_ledger_enabled WHERE chat_id=?').bind(chat).first();
@@ -297,6 +341,24 @@ export async function handleLedgerMessage(env,msg,{edited=false,updateId=0,now=n
  if(cc){
   if(!edited&&config)try{await cancelEntry(env,msg,chat,config,admin,now);}catch(e){await reply(env,msg,'⚠️ CC မအောင်မြင်ပါရှင့်။ ပြန်စမ်းပေးပါ။');}
   return true;
+ }
+ if(reportNow){
+  if(edited||!admin)return true;
+  if(!config){await send(env,msg,'စာရင်းစနစ်ဖွင့်ရန် /ledgeron');return true;}
+  const slot=reportSlot(now);
+  if(slot.waiting){await reply(env,msg,'⚠️ TT All နှင့် P All နှစ်ခုလုံး တွက်ပြီးမှ Report now ရိုက်ပေးပါရှင့်။');return true;}
+  const status=await dispatchLedgerReport(env,chat,slot.date,slot.time);
+  if(status==='sent')return true;
+  const notices={
+   'not-ready':'⚠️ TT All နှင့် P All နှစ်ခုလုံး တွက်ပြီးမှ Report now ရိုက်ပေးပါရှင့်။',
+   'already-sent':'✅ '+label(slot.time)+' Report ပို့ပြီးသားပါရှင့်။',
+   'sending':'⏳ Report ပို့နေပါသည်ရှင့်။',
+   'busy':'⏳ Report ပို့နေပါသည်ရှင့်။',
+   'retry':'⚠️ Report ပို့၍မရသေးပါ။ ပြန်စမ်းပေးပါရှင့်။',
+   'failed':'⚠️ စာရင်းတွက်ချက်မှု မကိုက်ညီပါ။ Admin မှ ပြန်လည်စစ်ဆေးပေးပါရန်။',
+   'unknown':'⚠️ Report ပို့ပြီး/မပြီး အတည်မပြုနိုင်သေးပါ။ Group ထဲ စစ်ဆေးပေးပါရှင့်။'
+  };
+  await reply(env,msg,notices[status]||notices.failed);return true;
  }
  if(report||reportDate){
   if(edited||(!admin&&(reportDate||cmd.includes('all'))))return true;
@@ -334,7 +396,7 @@ export async function handleLedgerMessage(env,msg,{edited=false,updateId=0,now=n
   }
   const list=isP?sum.list.filter(u=>u.p>0):sum.list;
   const warning=config.enabled_at>startMs(slot.date,i)?'\n⚠️ အကြိမ်အလယ်မှ စာရင်းဖွင့်ထားသည်။ ရရှိသည့်စာရင်းသာ။':'';
-  await send(env,msg,header(slot.date,slot.time)+'\n\n'+(isP?'🎯 ထွက်ဂဏန်း — '+result:'TT စာရင်း')+'\n━━━━━━━━━━━━━━\n'+(!all?list.map(u=>'👤 '+u.name+(list.filter(v=>v.name===u.name).length>1?' ['+u.id+']':'')+' — '+money(isP?u.p:u.tt)+' Ks').join('\n')+'\n👥 '+list.length+' ယောက်\n':'')+(isP?result+'P = '+money(sum.p):'Tt = '+money(sum.tt))+' Ks'+warning);
+  await send(env,msg,header(slot.date,slot.time)+'\n\n'+(isP?'🎯 ထွက်ဂဏန်း — '+result:'TT စာရင်း')+'\n━━━━━━━━━━━━━━\n'+(!all?list.map(u=>'👤 '+u.name+(list.filter(v=>v.name===u.name).length>1?' ['+u.id+']':'')+' — '+money(isP?u.p:u.tt)+' Ks').join('\n')+(list.length?'\n':'')+'━━━━━━━━━━━━━\n👥 '+(isP?'ပေါက်သူ ':'')+list.length+' ယောက်\n━━━━━━━━━━━━━━\n':'')+(isP?result+'P = '+money(sum.p):'Tt = '+money(sum.tt))+' Ks'+warning);
   if(all)await queueLedgerReport(env,chat,slot,isP,now);
   return true;
  }
