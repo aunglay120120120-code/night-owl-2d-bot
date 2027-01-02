@@ -386,3 +386,10 @@ sql.close();
 console.log('Night Owl tests passed: 7 layouts, dates & midnight, API authority, D1 isolation, schedule, retries, idempotency, preview and Telegram payloads');
 
 assert.ok(albumCaption('2026-12-30',KINDS,false,8,new Date('2026-12-30T19:30:00Z')).includes('31.12.2026'));
+// The header always uses the publication date in Myanmar, even in private tests.
+for (const preview of [true,false]) {
+ const caption=albumCaption('2027-01-01',KINDS,preview,8,new Date('2027-01-02T02:55:00Z'));
+ assert.deepEqual(caption.split('\n').slice(1,3),['📅 02.01.2027','Report date: 01.01.2027']);
+ assert.equal(caption.includes('Test only'),preview);
+}
+assert.deepEqual(albumCaption('2026-12-31',KINDS,true,8,new Date('2026-12-31T17:30:00Z')).split('\n').slice(1,3),['📅 01.01.2027','Report date: 31.12.2026']);
