@@ -234,6 +234,40 @@ export function nightOwlEmojiSet(row){
  if(round<0)throw new Error('Invalid live round');
  return (round%2)+2*(liveHash(row.date+'|'+round+'|nightowl-emoji-v1')%3);
 }
+// Channel title artwork: the user's 33 custom emoji, in confirmed order.
+const CHANNEL_BANNERS=[
+ ['6181606245695235146','6181613933686696301','6179417796649165895','6179192559974228008','6179409352743479693','6181676318086668376','6181607207767910884','6181475055919179336','6181648877540614503','6181275683537299161'],
+ ['6181710085119550775','6181582782288897738','6181719585587208675','6178973246059193388','6181571263186609113','6181528931988939741','6179159604690167119'],
+ ['6178947020988883109','6181585707161624924','6181500271672173201','6178956792039481812','6179457486441948750','6181473333637292901','6181406108809175540'],
+ ['6181249845014045480','6181300663067091578','6179422856120639994','6179176312112948824','6181322339767035549','6179283578921167012','6181655981416524157','6181491247945885514','6181201591056474139']
+];
+function channelCaptionPayload(date,time,result,premium){
+ let caption='';const entities=[];
+ const text=s=>{caption+=s;};
+ const bold=s=>{const offset=caption.length;text(s);entities.push({type:'bold',offset,length:s.length});};
+ const linked=(s,type)=>{const offset=caption.length;bold(s);entities.push({type,offset,length:s.length});};
+ const banner=(i,plain)=>{
+  if(!premium){bold(plain);return;}
+  for(const id of CHANNEL_BANNERS[i]){
+   // All 33 supplied custom emoji have the ❗️ alternate character.
+   const offset=caption.length;const alt='❗️';text(alt);
+   entities.push({type:'custom_emoji',offset,length:alt.length,custom_emoji_id:id});
+  }
+ };
+ const nl='\n\n';
+ banner(0,'🚨 Night Owl 2D Live RESULT 🎆');text(nl);
+ text('🗓 ');bold(date);text(' ✅'+nl);
+ text('　　');banner(1,'🌜 Night Owl 2D 95z 🌛');text(nl);
+ bold(time+' ထွက်ဂဏန်း');text(' 👇👇'+nl);
+ text('👉 ');bold(result+' ထွက်ပါတယ်ရှင့်..');text(nl);
+ text('💌 ');bold('ဆက်သွယ်မေးမြန်းရန်');text(' 👇👇'+nl);
+ text('　　👤 ');linked('@NightOwl2D2027','mention');text(nl);
+ text('　　👤 ');linked('@Night2D2027','mention');text(nl);
+ banner(2,'📢 ချန်နယ် ဂျိုင်းရန် 👇');text(nl);
+ text('📎 ');linked('https://t.me/Nightowl2d24','url');text(nl);
+ text('　　');banner(3,'🌜 ညဇီးကွက် 2D Official Live');
+ return {caption,entities};
+}
 export function nightOwlCaptionPayload(row,isChannel=true,premium=true){
  const [year,month,day]=String(row.date).split('-');
  const date=Number(day)+'-'+Number(month)+'-'+year;
@@ -242,6 +276,7 @@ export function nightOwlCaptionPayload(row,isChannel=true,premium=true){
  const result=valid2d(row.result);
  if(round<0||!result||!validDate(row.date))throw new Error('Invalid live caption result');
  const time=normalized.replace(/^0/,'');
+ if(isChannel)return channelCaptionPayload(date,time,result,premium);
  const setIndex=nightOwlEmojiSet(row);
  const ids=LIVE_DIGIT_SETS[setIndex];
  let caption='';const entities=[];
@@ -251,7 +286,6 @@ export function nightOwlCaptionPayload(row,isChannel=true,premium=true){
   const offset=caption.length;text(fallback);
   entities.push({type:'custom_emoji',offset,length:fallback.length,custom_emoji_id:id});
  };
- const bold=s=>{const offset=caption.length;text(s);entities.push({type:'bold',offset,length:s.length});};
  emoji('🚨',LIVE_EMOJI.alarm);text(' ညဇီးကွက် ');
  if(premium){emoji('👍',LIVE_EMOJI.twoD);emoji('🆗',LIVE_EMOJI.live);text(' RESULT ');}
  else text('2D Live RESULT ');
@@ -270,19 +304,7 @@ export function nightOwlCaptionPayload(row,isChannel=true,premium=true){
   emoji(alt,ids[Number(digit)],keycap(digit));
  }
  text(' ထွက်ပါတယ်ရှင့်..');
- if(isChannel){
-  const nl='\n\n';
-  text(nl);emoji('💌',LIVE_EMOJI.mail);text(' ');bold('ဆက်သွယ်မေးမြန်းရန်');text(' ');emoji('⤵️',LIVE_EMOJI.down);
-  text(nl+'　　');emoji('👤',LIVE_EMOJI.person);text(' @NightOwl2D2027 ');emoji('👮',LIVE_EMOJI.police);
-  text(nl+'　　');emoji('👤',LIVE_EMOJI.person);text(' @Night2D2027 ');emoji('👮‍♂️',LIVE_EMOJI.policeman);
-  text(nl);emoji('📢',LIVE_EMOJI.announce);text(' ချန်နယ် ဂျိုင်းရန် ');emoji('⤵️',LIVE_EMOJI.down);
-  text(nl+'　');emoji('📎',LIVE_EMOJI.link);text(' https://t.me/Nightowl2d24');
-  text(nl);emoji('🌜',LIVE_EMOJI.moon);text(' ညဇီးကွက် 2D ');
-  if(premium){emoji('😮',LIVE_EMOJI.dot);text(' Official Live');emoji('😮',LIVE_EMOJI.dot);}
-  else text(' Official Live');
- }else{
-  text('\n\n');emoji('🌜',LIVE_EMOJI.moon);text(' ညဇီးကွက် 2D 🟢 Official Live 🟢');
- }
+ text('\n\n');emoji('🌜',LIVE_EMOJI.moon);text(' ညဇီးကွက် 2D 🟢 Official Live 🟢');
  return {caption,entities};
 }
 export function nightOwlResultCaption(row,isChannel=true){
@@ -568,6 +590,7 @@ Daily Report: 02:00 AM (MMT)
 Test Date: ${reportDate()}`,reply_markup:{inline_keyboard:[
  [{text:'📸 Website SS (Private)',callback_data:'admin:ss'},{text:'🔎 Check API',callback_data:'no:api'}],
  [{text:'📤 Live SS → Groups',callback_data:'admin:live:group'},{text:'📤 Live SS → Channel',callback_data:'admin:live:channel'}],
+ [{text:'🎨 Test Channel Caption (Private)',callback_data:'admin:captiontest'}],
  ...buttons,[{text:'Test All Reports',callback_data:'no:testall'}],
  [{text:'Test Group',callback_data:'no:testgroup'},{text:'Test Channel',callback_data:'no:testchannel'}],
  [{text:'📅 Send Daily Report',callback_data:'admin:daily'}],

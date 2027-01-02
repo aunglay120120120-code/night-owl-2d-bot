@@ -3,7 +3,7 @@ import {stickerMenu,stickerCallback,captureSticker,confirmSticker,handleReceiptS
 import {
   tg, setting, put, del, menu, isAdmin, ensureNightSchema, registerTarget, removeTarget,
   liveTargets, report, reportDate, nightOwlLiveSlot, runNightOwlLiveScheduled,
-  acquireBrowserLock, releaseBrowserLock, nightOwlMessage, nightOwlCallback,
+  acquireBrowserLock, releaseBrowserLock, nightOwlMessage, nightOwlCallback, nightOwlCaptionPayload,
 } from './nightowl.js';
 
 const WEBSITE = 'https://night-owl-2d.aunglay120120120.workers.dev';
@@ -355,6 +355,25 @@ async function callback(env,q) {
   if(value==='admin:pause'||value==='admin:resume'){
     await put(env,'auto_paused',value==='admin:pause'?'1':'0');
     return menu(env,chat);
+  }
+  if(value==='admin:captiontest'){
+    // Preview only, using the supplied sample; no result broadcasts or DB claims.
+    const row={date:'2027-01-01',time:'12:00 AM',result:'40'};
+    const premium=nightOwlCaptionPayload(row,true,true),plain=nightOwlCaptionPayload(row,true,false);
+    await send(env,chat,'🧪 Test only — Sample Channel Caption (Private). Actual channel permission may differ.');
+    let sent;
+    try{sent=await tg(env,'sendMessage',{chat_id:chat,text:premium.caption,entities:premium.entities});}
+    catch(e){
+      if(!e.definitelyRejected||e.telegramCode!==400)throw e;
+      await tg(env,'sendMessage',{chat_id:chat,text:plain.caption,entities:plain.entities});
+      return send(env,chat,'⚠️ Custom emoji rejected. Plain fallback displayed.');
+    }
+    const message=sent.result;
+    if(message?.message_id && (message.entities||[]).filter(e=>e.type==='custom_emoji').length<33){
+      await tg(env,'editMessageText',{chat_id:chat,message_id:message.message_id,text:plain.caption,entities:plain.entities});
+      return send(env,chat,'⚠️ Telegram returned fewer than 33 custom emoji. Plain fallback displayed.');
+    }
+    return send(env,chat,message?.message_id?'✅ 33 custom emoji accepted in Private Chat. Channel permission must be checked separately.':'ℹ️ Preview sent; custom emoji acceptance not confirmed.');
   }
   if(value==='admin:ss')return enqueue(env,'preview',chat,{});
   if(/^admin:live:(group|channel)$/.test(value)){
